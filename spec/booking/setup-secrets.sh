@@ -109,7 +109,9 @@ if exists BOOKING_SQUARE_ACCESS_TOKEN; then
     curl -s -H "Authorization: Bearer $tok" -H 'Square-Version: 2024-01-17' \
       https://connect.squareup.com/v2/locations \
       | grep -oE '"id":"[A-Z0-9]+"' | head -1 \
-      | sed 's/.*:"/    location id (for PUBLIC_BOOKING_SQUARE_LOCATION_ID): /;s/"$//'
+      | sed 's/.*:"/    location id (for PUBLIC_BOOKING_SQUARE_LOCATION_ID): /;s/"$//' \
+      || true  # informational only: under pipefail a no-match grep would end the script
+               # here, before the Cloud Run grants below
   else
     warn "Square returned HTTP $code for that token — it will not take payments"
   fi
