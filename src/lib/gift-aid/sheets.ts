@@ -156,7 +156,15 @@ export async function syncRecord(api: SheetsApi, input: SyncInput, now = new Dat
       if (existing === null) {
         const { updatedRange } = await api.append(inputRange(kind), row);
         const problem = checkUpdatedRange(kind, updatedRange);
-        if (problem) console.error('gift-aid/sheets: append landed somewhere unexpected', { kind, id, problem });
+        if (problem) {
+          // Written, so never appended again (that would be a duplicate claim), but
+          // not where it should be. Reported, and left for a person to fix.
+          console.error('gift-aid/sheets: append landed somewhere unexpected', { kind, id, problem });
+          return {
+            ...sync, appended: true, appendedAt: now, attempts: sync.attempts + 1,
+            lastError: `append landed somewhere unexpected: ${problem}`, misplaced: true,
+          };
+        }
       }
       sync = { ...sync, appended: true, appendedAt: now };
     }

@@ -40,8 +40,15 @@ export const POST: APIRoute = async ({ request }) => {
       // cannot attach a declaration to, and a person needs to look.
       await alert('Donation webhook: payment with no intent', [
         `Square event ${event.event_id} (${event.type}) is for a completed payment whose donation intent is missing.`,
-        'The money has been taken but no donation was recorded. Find the payment in Square and enter it on /admin/gift-aid.',
+        'The money has been taken but no donation was recorded. Reconcile it in Square (refund it, or keep it as an',
+        'ordinary donation). Leave it out of Gift Aid claims unless the original declaration can be verified: the',
+        'admin page only records offline gifts, so it is not the place to enter this one.',
       ]);
+    }
+    if (result === 'retry-later') {
+      // Square retries a non-2xx for up to three days, by which time the payment's
+      // own event has recorded the gift.
+      return new Response('Donation not recorded yet; retry.', { status: 503 });
     }
   } catch (err) {
     console.error('donate webhook: failed', err);

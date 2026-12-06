@@ -13,7 +13,7 @@
 
 import { Timestamp } from '@google-cloud/firestore';
 import { getDb } from '../booking/store.ts';
-import type { Declaration, Donation, DonationIntent, SmallDonation, SheetKind, SheetSync } from './types.ts';
+import type { CellUpdate, Declaration, Donation, DonationIntent, SmallDonation, SheetKind, SheetSync } from './types.ts';
 import { queueUpdate } from './types.ts';
 import { retainUntil } from './retention.ts';
 
@@ -38,8 +38,13 @@ export interface GiftAidStore {
   applyRefund(donationId: string, squareRefundId: string, refundPence: number, now: Date): Promise<RefundOutcome>;
 
   createDeclaration(d: Declaration): Promise<void>;
-  /** Also moves the declaration's last gift date and retention forward. */
+  /**
+   * Also moves the declaration's last gift date and retention forward. Throws
+   * DeclarationInUseError if the declaration is Single and already has its gift.
+   */
   createDonation(d: Donation): Promise<void>;
+  /** Which of these declarations already have at least one gift recorded against them. */
+  declarationsWithGifts(ids: string[]): Promise<Set<string>>;
   createSmallDonation(s: SmallDonation): Promise<void>;
   getDeclaration(id: string): Promise<Declaration | null>;
   findDeclarations(lastName: string, postcode: string): Promise<Declaration[]>;
@@ -49,7 +54,42 @@ export interface GiftAidStore {
 
   getRecord(kind: SheetKind, id: string): Promise<Declaration | Donation | SmallDonation | null>;
   listSheetPending(limit?: number): Promise<{ kind: SheetKind; id: string }[]>;
-  setSync(kind: SheetKind, id: string, sync: SheetSync): Promise<void>;
+  /**
+   * Claims the right to sync one record for a short while. False if another sync
+   * (the immediate one, the hourly job, the Retry button) holds it: two at once
+   * could both see the ID missing from the sheet and both append it.
+   */
+  acquireSyncLease(kind: SheetKind, id: string, now: Date): Promise<boolean>;
+  /**
+   * Writes a sync result back and releases the lease. `sent` is the queued updates
+   * this attempt read; anything queued since (a refund during the sync) is kept.
+   */
+  setSync(kind: SheetKind, id: string, sync: SheetSync, sent?: CellUpdate[]): Promise<void>;
+}
+
+export class DeclarationInUseError extends Error {
+  constructor(id: string) {
+    super(`Declaration ${id} covers a single donation, and that donation is already recorded. Take a new declaration for this gift.`);
+  }
+}
+
+/** How long one sync may hold a record. Far longer than a sync takes; short enough that a crash does not strand it. */
+export const SYNC_LEASE_MS = 2 * 60_000;
+
+/**
+ * Combines a finished sync attempt with the record's sync state as it is now.
+ * Updates the attempt applied are dropped; updates queued while it ran are kept.
+ */
+export function mergeSync(current: SheetSync, next: SheetSync, sent: CellUpdate[]): SheetSync {
+  const key = (u: CellUpdate) => `${u.column}\u0000${u.value}`;
+  const applied = new Set(next.pendingUpdates.length === 0 ? sent.map(key) : []);
+  const { misplaced: _reported, ...rest } = next;
+  return {
+    ...rest,
+    appended: next.appended || current.appended,
+    appendedAt: next.appendedAt ?? current.appendedAt,
+    pendingUpdates: current.pendingUpdates.filter((u) => !applied.has(key(u))),
+  };
 }
 
 /** Whether a record still has something to send to the sheet. Stored, so it can be queried. */
@@ -144,12 +184,29 @@ export const firestoreStore: GiftAidStore = {
     await db.runTransaction(async (tx) => {
       const declRef = d.declarationId ? db.collection(COLLECTION.declaration).doc(d.declarationId) : null;
       const declSnap = declRef ? await tx.get(declRef) : null;
+      const decl = declSnap?.exists ? revive<Declaration>(declSnap.data()) : null;
+      if (decl?.scope === 'Single') {
+        // In the transaction, so two saves at once cannot both find it unused.
+        const used = await tx.get(db.collection(COLLECTION.donation).where('declarationId', '==', decl.id).limit(1));
+        if (!used.empty) throw new DeclarationInUseError(decl.id);
+      }
       tx.create(db.collection(COLLECTION.donation).doc(d.id), withFlag(d));
-      if (declRef && declSnap?.exists) {
-        const patch = lastGiftPatch(revive<Declaration>(declSnap.data()), d.receivedOn);
+      if (declRef && decl) {
+        const patch = lastGiftPatch(decl, d.receivedOn);
         if (patch) tx.update(declRef, patch);
       }
     });
+  },
+
+  async declarationsWithGifts(ids) {
+    const db = await getDb();
+    const out = new Set<string>();
+    // 'in' takes at most 30 values; a lookup returns a handful.
+    for (let i = 0; i < ids.length; i += 30) {
+      const snap = await db.collection(COLLECTION.donation).where('declarationId', 'in', ids.slice(i, i + 30)).get();
+      for (const doc of snap.docs) out.add(String(doc.get('declarationId')));
+    }
+    return out;
   },
 
   async createSmallDonation(s) {
@@ -213,9 +270,28 @@ export const firestoreStore: GiftAidStore = {
     return out;
   },
 
-  async setSync(kind, id, sync) {
+  async acquireSyncLease(kind, id, now) {
     const db = await getDb();
-    await db.collection(COLLECTION[kind]).doc(id).update({ sheet: sync, sheetPending: sheetPending(sync) });
+    const ref = db.collection(COLLECTION[kind]).doc(id);
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return false;
+      const held = snap.get('sheetLeaseUntil');
+      if (held instanceof Timestamp && held.toMillis() > now.getTime()) return false;
+      tx.update(ref, { sheetLeaseUntil: Timestamp.fromMillis(now.getTime() + SYNC_LEASE_MS) });
+      return true;
+    });
+  },
+
+  async setSync(kind, id, sync, sent = []) {
+    const db = await getDb();
+    const ref = db.collection(COLLECTION[kind]).doc(id);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return;
+      const merged = mergeSync(revive<SheetSync>(snap.get('sheet')), sync, sent);
+      tx.update(ref, { sheet: merged, sheetPending: sheetPending(merged), sheetLeaseUntil: null });
+    });
   },
 };
 

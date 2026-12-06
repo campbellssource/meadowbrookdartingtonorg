@@ -16,6 +16,8 @@ export interface SheetSync {
   attempts: number;
   lastError: string | null;
   pendingUpdates: CellUpdate[];
+  /** Set on the attempt that wrote a row outside its expected columns. Not stored meaningfully after that. */
+  misplaced?: boolean;
 }
 
 /** Queue a cell rewrite, replacing any earlier queued value for the same column. */
@@ -117,6 +119,9 @@ export interface DonationIntent {
   email: string;
   giftAid: ValidDeclaration | null;
   wordingText: string | null;
+  /** What the donor ticked, kept with the wording. Absent on intents written before these existed. */
+  wordingVersion?: string | null;
+  optInText?: string | null;
   status: 'pending' | 'recorded';
   donationId: string | null;
   declarationId: string | null;

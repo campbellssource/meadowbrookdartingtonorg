@@ -157,6 +157,9 @@ const campaign = Astro.url.searchParams.get('campaign') === 'pool' ? 'pool' : ''
 
   // Selected amount in pence
   let selectedPence = 2500;
+  // While a payment is in progress the amount is fixed: the bank verifies one
+  // figure and the charge must be for that same figure.
+  let paying = false;
 
   function updateNudge() {
     if (largeNudgeEl) largeNudgeEl.hidden = selectedPence < 20000;
@@ -186,14 +189,23 @@ const campaign = Astro.url.searchParams.get('campaign') === 'pool' ? 'pool' : ''
   }
 
   function resetSubmit() {
+    paying = false;
+    setAmountControls(false);
     if (!submitBtn) return;
     submitBtn.disabled = false;
     submitBtn.innerHTML = `Donate <span id="amount-display">${formatGBP(selectedPence)}</span>`;
   }
 
+  function setAmountControls(locked) {
+    document.querySelectorAll('.amount-btn').forEach((b) => { b.disabled = locked; });
+    if (customInput) customInput.disabled = locked;
+    giftAidRoot?.querySelectorAll('input, button').forEach((el) => { el.disabled = locked; });
+  }
+
   // Preset amount buttons
   document.querySelectorAll('.amount-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (paying) return;
       document.querySelectorAll('.amount-btn').forEach((b) => b.classList.remove('selected'));
       btn.classList.add('selected');
       selectedPence = Number(btn.dataset.pence);
@@ -205,6 +217,7 @@ const campaign = Astro.url.searchParams.get('campaign') === 'pool' ? 'pool' : ''
 
   // Custom amount input
   customInput?.addEventListener('input', () => {
+    if (paying) return;
     const val = parseFloat(customInput.value);
     if (!isNaN(val) && val > 0) {
       document.querySelectorAll('.amount-btn').forEach((b) => b.classList.remove('selected'));
@@ -247,9 +260,12 @@ const campaign = Astro.url.searchParams.get('campaign') === 'pool' ? 'pool' : ''
 
     form?.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (paying) return;
       clearError();
+      // The figure for this attempt, used for both the bank check and the charge.
+      const pence = selectedPence;
 
-      if (selectedPence < 100) {
+      if (pence < 100) {
         showError('Minimum donation is £1.');
         return;
       }
@@ -287,8 +303,10 @@ const campaign = Astro.url.searchParams.get('campaign') === 'pool' ? 'pool' : ''
         return;
       }
 
+      paying = true;
       submitBtn.disabled = true;
       submitBtn.textContent = 'Processing…';
+      setAmountControls(true);
 
       // Square requires billingContact with at least givenName. Everything else
       // is optional but improves 3DS decline rates, so send what we collect.
@@ -304,7 +322,7 @@ const campaign = Astro.url.searchParams.get('campaign') === 'pool' ? 'pool' : ''
       let result;
       try {
         result = await card.tokenize({
-          amount: (selectedPence / 100).toFixed(2),
+          amount: (pence / 100).toFixed(2),
           currencyCode: 'GBP',
           intent: 'CHARGE',
           customerInitiated: true,
@@ -338,7 +356,7 @@ const campaign = Astro.url.searchParams.get('campaign') === 'pool' ? 'pool' : ''
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             sourceId: result.token,
-            amount: selectedPence,
+            amount: pence,
             name: donorName,
             email: donorEmail,
             campaign,

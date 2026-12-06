@@ -170,7 +170,11 @@ jobs:
           workload_identity_provider: projects/589136616970/locations/global/workloadIdentityPools/github-actions/providers/github-provider
           service_account: github-preview-deploy@meadowbrookdartington.iam.gserviceaccount.com
 
+      # Its own step, allowed to fail: removing the tag and revisions below must
+      # happen whether or not Square (or its secret) can be reached. A failure
+      # still shows on the run.
       - name: Remove this PR's sandbox webhook
+        continue-on-error: true
         run: |
           BASE=$(gcloud run services describe ${{ env.SERVICE }} --region=${{ env.REGION }} \
             --project=${{ env.PROJECT_ID }} --format='value(status.url)')

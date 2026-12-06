@@ -100,6 +100,7 @@ const initial = renderDeclaration(defaultScope, online ? amountPence : null);
 
 <script>
   import { renderDeclaration, giftAidOn, formatPounds } from '../lib/gift-aid/declaration.ts';
+  import { parsePounds } from '../lib/gift-aid/validate.ts';
 
   // Each fieldset keeps its own amount; the donate page sets it via the
   // `ga:amount` event as the donor changes the figure.
@@ -118,8 +119,9 @@ const initial = renderDeclaration(defaultScope, online ? amountPence : null);
     const scope = () => readScope(root);
     const paint = () => {
       if (amountInput) {
-        const v = Number(amountInput.value.replace(/[£,\s]/g, ''));
-        pence = Number.isFinite(v) && v > 0 ? Math.round(v * 100) : 0;
+        // The server's parser, so the wording shown is the wording saved: a figure
+        // the server would reject shows no amount here either.
+        pence = parsePounds(amountInput.value) ?? 0;
       }
       wording.textContent = renderDeclaration(scope(), pence || null);
       if (boost) boost.textContent = pence > 0 ? `${formatPounds(pence)} becomes ${formatPounds(pence + giftAidOn(pence))}` : '';
@@ -135,17 +137,28 @@ const initial = renderDeclaration(defaultScope, online ? amountPence : null);
       }
     };
 
+    // The tick agrees to the wording on screen. Changing the scope changes that
+    // wording (one gift, or past and future ones too), so the tick has to be given
+    // again. `change` tells the page (the donate form's name field) as well.
+    const untick = () => {
+      if (!optin.checked) return;
+      optin.checked = false;
+      optin.dispatchEvent(new Event('change'));
+    };
     root.addEventListener('ga:amount', (e) => { pence = (e as CustomEvent<number>).detail; paint(); });
-    root.querySelectorAll('input[name="scope"]').forEach((r) => r.addEventListener('change', paint));
+    root.querySelectorAll('input[name="scope"]').forEach((r) => r.addEventListener('change', () => { untick(); paint(); }));
     toggle?.addEventListener('click', () => {
       hiddenScope!.value = scope() === 'Enduring' ? 'Single' : 'Enduring';
+      untick();
       paint();
     });
     optin.addEventListener('change', paint);
     amountInput?.addEventListener('input', paint);
     // The browser may restore a ticked box on Back; the declaration must be ticked
-    // by the donor on this page, every time.
+    // by the donor on this page, every time. A page restored from the back-forward
+    // cache does not rerun this script, so it is cleared on `pageshow` too.
     optin.checked = false;
+    window.addEventListener('pageshow', (e) => { if (e.persisted) { untick(); paint(); } });
     paint();
   });
 

@@ -1,13 +1,14 @@
 import { test, describe, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { processDonationEvent, verifySquareSignature } from '../src/lib/gift-aid/webhook.ts';
+import { processDonationEvent, verifySquareSignature, recordCompletedPayment } from '../src/lib/gift-aid/webhook.ts';
 import type { WebhookDeps, SquarePayment, SquareRefund } from '../src/lib/gift-aid/webhook.ts';
 import { validateDeclaration } from '../src/lib/gift-aid/validate.ts';
 import { renderDeclaration } from '../src/lib/gift-aid/declaration.ts';
 import { newIntentId } from '../src/lib/gift-aid/ids.ts';
 import type { DonationIntent } from '../src/lib/gift-aid/types.ts';
 import { memoryStore } from './gift-aid-memory-store.ts';
+import { DeclarationInUseError } from '../src/lib/gift-aid/store.ts';
 
 // The path from "Square says a payment happened" to a donation record. The rules
 // under test: only a COMPLETED payment read back from Square records anything; only
@@ -192,6 +193,24 @@ describe('refunds', () => {
     assert.deepEqual(h.refunded, [d.id]);
   });
 
+  test('a refund that arrives before its payment is recorded asks Square to retry', async () => {
+    const intent = await intentFor(h, { giftAid: true });
+    h.payments.set('pay-early', { id: 'pay-early', status: 'COMPLETED', reference_id: intent.id, amount_money: { amount: 2500 } });
+    h.refunds.set('ref-early', { id: 'ref-early', status: 'COMPLETED', payment_id: 'pay-early', amount_money: { amount: 2500 } });
+    assert.equal(await processDonationEvent(refundEvent('refund.updated', 'ref-early'), h.deps), 'retry-later');
+
+    // The payment's event lands, then Square's retry of the refund applies.
+    await processDonationEvent(paymentEvent('payment.updated', 'pay-early'), h.deps);
+    assert.equal(await processDonationEvent(refundEvent('refund.updated', 'ref-early'), h.deps), 'refunded');
+    assert.equal([...h.mem.donations.values()][0].status, 'Refunded');
+  });
+
+  test('a refund of a payment that is not a donation is ignored', async () => {
+    h.payments.set('pay-room', { id: 'pay-room', status: 'COMPLETED', reference_id: 'BK-123', amount_money: { amount: 2500 } });
+    h.refunds.set('ref-room', { id: 'ref-room', status: 'COMPLETED', payment_id: 'pay-room', amount_money: { amount: 2500 } });
+    assert.equal(await processDonationEvent(refundEvent('refund.updated', 'ref-room'), h.deps), 'ignored');
+  });
+
   test('a pending refund changes nothing yet', async () => {
     const d = await paid();
     h.refunds.set('ref-2', { id: 'ref-2', status: 'PENDING', payment_id: 'pay-r', amount_money: { amount: 2500 } });
@@ -258,5 +277,57 @@ describe('webhook signature', () => {
     const src = readFileSync('src/pages/api/donate/webhooks/square.ts', 'utf8');
     assert.ok(src.includes("env('DONATE_SQUARE_WEBHOOK_SIGNATURE_KEY')"));
     assert.ok(!src.includes('BOOKING_SQUARE_WEBHOOK_SIGNATURE_KEY'));
+  });
+});
+
+describe('recording straight from the charge, and the webhook after it', () => {
+  test('the charge response records it; the webhook then finds it done', async () => {
+    const h = harness();
+    const intent = await intentFor(h, { giftAid: true });
+    const payment = { id: 'pay-now', status: 'COMPLETED', reference_id: intent.id, amount_money: { amount: 2500 } };
+    assert.equal(await recordCompletedPayment(payment, h.deps), 'recorded');
+    h.payments.set('pay-now', payment);
+    assert.equal(await processDonationEvent(paymentEvent('payment.updated', 'pay-now'), h.deps), 'duplicate');
+    assert.equal(h.mem.donations.size, 1);
+    assert.deepEqual(h.recorded.length, 1, 'thank-you and sheet run once');
+  });
+
+  test('the gift is dated when the card was charged, not when the payment last changed', async () => {
+    const h = harness();
+    const intent = await intentFor(h, { giftAid: false });
+    await recordCompletedPayment({
+      id: 'pay-t', status: 'COMPLETED', reference_id: intent.id, amount_money: { amount: 2500 },
+      created_at: '2026-04-05T22:00:00Z', updated_at: '2026-04-07T09:00:00Z',
+      card_details: { card_payment_timeline: { captured_at: '2026-04-05T22:00:01Z' } },
+    }, h.deps);
+    // 23:00 London on 5 April: the last day of the 2025-26 tax year, not 2026-27.
+    assert.equal([...h.mem.donations.values()][0].receivedOn, '2026-04-05');
+  });
+
+  test('a later deploy does not change the version or tick sentence the donor saw', async () => {
+    const h = harness();
+    const intent = await intentFor(h, { giftAid: true });
+    h.mem.intents.set(intent.id, { ...intent, wordingVersion: 'v0', optInText: 'The words they ticked.' });
+    await recordCompletedPayment({ id: 'p-v', status: 'COMPLETED', reference_id: intent.id, amount_money: { amount: 2500 } }, h.deps);
+    const d = [...h.mem.declarations.values()][0];
+    assert.equal(d.wordingVersion, 'v0');
+    assert.equal(d.optInText, 'The words they ticked.');
+  });
+});
+
+describe('a Single declaration covers one gift', () => {
+  test('a second gift against it is refused, and lookup shows it used', async () => {
+    const h = harness();
+    const intent = await intentFor(h, { giftAid: true });
+    const single = { ...intent, giftAid: { ...intent.giftAid!, scope: 'Single' as const } };
+    h.mem.intents.set(intent.id, single);
+    await recordCompletedPayment({ id: 'p-s', status: 'COMPLETED', reference_id: intent.id, amount_money: { amount: 2500 } }, h.deps);
+    const decl = [...h.mem.declarations.values()][0];
+    assert.equal(decl.scope, 'Single');
+    assert.deepEqual([...await h.mem.store.declarationsWithGifts([decl.id])], [decl.id]);
+
+    const second = { ...[...h.mem.donations.values()][0], id: 'DN-SECOND', squarePaymentId: null, source: 'Offline' as const };
+    await assert.rejects(h.mem.store.createDonation(second), DeclarationInUseError);
+    assert.equal(h.mem.donations.size, 1);
   });
 });

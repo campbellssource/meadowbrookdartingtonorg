@@ -24,5 +24,13 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** A verbal declaration's 30-day cancellation window runs from the written confirmation. */
+/**
+ * A verbal declaration's cancellation window: the donor may cancel "not later than
+ * 30 days following the day on which the charity sends him the written record"
+ * (SI 2000/2074, reg 5(3)). The sending day is not counted, so a record sent on
+ * 25 October can be cancelled up to and including 24 November.
+ */
 export const VERBAL_CANCEL_DAYS = 30;
+
+/** The first day a verbal declaration is past its cancellation window: sent + 31. */
+export const verbalClaimableFrom = (sentOn: string): string => addDays(sentOn, VERBAL_CANCEL_DAYS + 1);

@@ -5,7 +5,9 @@ import {
 } from '../src/lib/gift-aid/sheet-rows.ts';
 import { syncRecord, checkUpdatedRange } from '../src/lib/gift-aid/sheets.ts';
 import type { SheetsApi } from '../src/lib/gift-aid/sheets.ts';
-import { syncPending } from '../src/lib/gift-aid/sync.ts';
+import { syncPending, syncOne } from '../src/lib/gift-aid/sync.ts';
+import { mergeSync } from '../src/lib/gift-aid/store.ts';
+import { queueUpdate } from '../src/lib/gift-aid/types.ts';
 import { validateDeclaration } from '../src/lib/gift-aid/validate.ts';
 import { buildDeclaration, buildOfflineDonation, buildSmallDonation } from '../src/lib/gift-aid/records.ts';
 import { freshSync } from '../src/lib/gift-aid/types.ts';
@@ -138,7 +140,7 @@ describe('row mapping', () => {
 });
 
 /** A fake Sheets API: rows per tab, with the header in row 1. */
-function fakeSheets(opts: { failAppend?: boolean; appendThenThrow?: boolean } = {}) {
+function fakeSheets(opts: { failAppend?: boolean; appendThenThrow?: boolean; landAt?: string } = {}) {
   const tabs: Record<string, string[][]> = {
     Declarations: [TABS.declaration.headers.slice()],
     Donations: [TABS.donation.headers.slice()],
@@ -156,7 +158,7 @@ function fakeSheets(opts: { failAppend?: boolean; appendThenThrow?: boolean } = 
       const n = tabs[tab].length;
       const last = String.fromCharCode(64 + row.length);
       if (opts.appendThenThrow) throw new Error('socket hang up after write');
-      return { updatedRange: `${range.split('!')[0]}!A${n}:${last}${n}` };
+      return { updatedRange: opts.landAt ?? `${range.split('!')[0]}!A${n}:${last}${n}` };
     },
     async updateCell(a1, value) {
       const m = /^'?(.+?)'?!([A-Z])(\d+)$/.exec(a1)!;
@@ -281,5 +283,51 @@ describe('the retry sweep', () => {
     assert.deepEqual(await syncPending(mem.store, f.api), { synced: 0, failed: 0, disabled: true });
     assert.deepEqual(f.writes, []);
     process.env.GIFT_AID_SHEET_ID = 'test-sheet';
+  });
+});
+
+describe('syncs that overlap', () => {
+  let prev: string | undefined;
+  before(() => { prev = process.env.GIFT_AID_SHEET_ID; process.env.GIFT_AID_SHEET_ID = 'test-sheet'; });
+  after(() => { if (prev === undefined) delete process.env.GIFT_AID_SHEET_ID; else process.env.GIFT_AID_SHEET_ID = prev; });
+
+  test('two syncs of one record at once append it once', async () => {
+    const mem = memoryStore();
+    const d = declaration();
+    await mem.store.createDeclaration(d);
+    const f = fakeSheets();
+    const outcomes = await Promise.all([
+      syncOne(mem.store, f.api, 'declaration', d.id, NOW),
+      syncOne(mem.store, f.api, 'declaration', d.id, NOW),
+    ]);
+    assert.deepEqual(outcomes.sort(), ['busy', 'synced']);
+    assert.equal(f.tabs.Declarations.length, 2);
+  });
+
+  test('an update queued while a sync ran is kept, not wiped', () => {
+    const before = { ...freshSync(), appended: true, pendingUpdates: [{ column: 'I', value: 'Refunded' }] };
+    // The sync read `before`, applied the Refunded cell, and finished...
+    const finished = { ...before, pendingUpdates: [], lastError: null };
+    // ...while a cancellation queued another cell.
+    const now = queueUpdate(before, { column: 'O', value: '2026-11-01' });
+    assert.deepEqual(mergeSync(now, finished, before.pendingUpdates).pendingUpdates, [{ column: 'O', value: '2026-11-01' }]);
+  });
+
+  test('a failed sync keeps everything queued', () => {
+    const before = { ...freshSync(), appended: true, pendingUpdates: [{ column: 'I', value: 'Refunded' }] };
+    const failed = { ...before, lastError: 'Sheets 503' };
+    assert.deepEqual(mergeSync(before, failed, before.pendingUpdates).pendingUpdates, before.pendingUpdates);
+  });
+});
+
+describe('a row the sheet put in the wrong place', () => {
+  test('is not appended again, and the record says why', async () => {
+    const f = fakeSheets({ landAt: 'Declarations!C2:T2' });
+    const d = declaration();
+    const next = await syncRecord(f.api, { kind: 'declaration', id: d.id, row: declarationRow(d), sync: d.sheet }, NOW);
+    assert.equal(next.appended, true, 'written once; another append would be a duplicate');
+    assert.equal(next.misplaced, true);
+    assert.match(next.lastError!, /unexpected/);
+    assert.equal(mergeSync(d.sheet, next, []).misplaced, undefined, 'the flag is not stored');
   });
 });

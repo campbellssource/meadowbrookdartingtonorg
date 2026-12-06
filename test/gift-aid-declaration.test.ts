@@ -10,7 +10,7 @@ import {
   campaignFor,
 } from '../src/lib/gift-aid/validate.ts';
 import { retainUntil, accountingPeriodEnd, addDays } from '../src/lib/gift-aid/retention.ts';
-import { buildDeclaration, confirmationPatch, cancellationPatch, claimable } from '../src/lib/gift-aid/records.ts';
+import { cancellationEffect, buildDeclaration, confirmationPatch, cancellationPatch, claimable } from '../src/lib/gift-aid/records.ts';
 import { thankYouEmail, verbalConfirmationEmail } from '../src/lib/gift-aid/email.ts';
 
 // The HMRC declaration. Its wording, its opt-in and the donor's address are what
@@ -224,6 +224,12 @@ describe('dates and money', () => {
     assert.equal(parsePounds('0.1'), 10);
     assert.equal(parsePounds('19.99'), 1999);
     assert.equal(parsePounds('1.234'), null);
+    // A comma only as a thousands separator: '12,50' is a typo, not £1,250.
+    assert.equal(parsePounds('12,50'), null);
+    assert.equal(parsePounds('1,25'), null);
+    assert.equal(parsePounds('1,2500'), null);
+    assert.equal(parsePounds('1,250.00'), 125000);
+    assert.equal(parsePounds('£12,345,678'), null);
     assert.equal(parsePounds('-5'), null);
     assert.equal(parsePounds('abc'), null);
   });
@@ -296,10 +302,12 @@ describe('verbal declarations', () => {
 
     const patch = confirmationPatch(d, '2026-10-25', 'email', 'treasurer@x', NOW)!;
     const confirmed = { ...d, ...patch };
-    assert.equal(confirmed.claimableFrom, addDays('2026-10-25', 30));
-    assert.equal(confirmed.claimableFrom, '2026-11-24');
-    assert.equal(claimable(confirmed, '2026-11-23'), false);
-    assert.equal(claimable(confirmed, '2026-11-24'), true);
+    // Reg 5(3): cancellable "not later than 30 days following the day" it was sent.
+    // Sent 25 Oct, the donor can still cancel on 24 Nov; claimable from 25 Nov.
+    assert.equal(confirmed.claimableFrom, addDays('2026-10-25', 31));
+    assert.equal(confirmed.claimableFrom, '2026-11-25');
+    assert.equal(claimable(confirmed, '2026-11-24'), false);
+    assert.equal(claimable(confirmed, '2026-11-25'), true);
     assert.deepEqual(confirmed.sheet.pendingUpdates, [{ column: 'N', value: '2026-10-25' }]);
   });
 
@@ -345,4 +353,28 @@ describe('donor emails', () => {
       assert.equal(e.replyTo, 'contact@meadowbrookdartington.org');
     }
   });
+});
+
+describe('what a cancellation means for a gift', () => {
+  const base = (over: Record<string, unknown>) => {
+    const r = validateDeclaration(good({ madeOn: '2026-10-20' }), { method: (over.method as any) ?? 'Paper', now: NOW });
+    assert.ok(r.ok);
+    return { ...buildDeclaration((r as { value: any }).value, { enteredBy: 'x', now: NOW }), ...over } as any;
+  };
+
+  test('an ordinary cancellation stops later gifts only', () => {
+    const d = base({ cancelledOn: '2026-11-10' });
+    assert.equal(cancellationEffect(d, '2026-11-01'), 'gift-before');
+    assert.equal(cancellationEffect(d, '2026-11-10'), 'gift-after');
+    assert.equal(cancellationEffect(d, '2026-12-01'), 'gift-after');
+  });
+
+  test('a verbal declaration cancelled within its window is void for every gift', () => {
+    const d = base({ method: 'Verbal', confirmationSentOn: '2026-10-25', claimableFrom: '2026-11-25', cancelledOn: '2026-11-24' });
+    assert.equal(cancellationEffect(d, '2026-10-21'), 'void');
+    const late = { ...d, cancelledOn: '2026-11-25' };
+    assert.equal(cancellationEffect(late, '2026-10-21'), 'gift-before');
+  });
+
+  test('not cancelled', () => assert.equal(cancellationEffect(base({}), '2026-11-01'), 'not-cancelled'));
 });

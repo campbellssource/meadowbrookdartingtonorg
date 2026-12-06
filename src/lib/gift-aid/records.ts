@@ -6,7 +6,7 @@
 
 import { DECLARATION_VERSION, optInText, renderDeclaration } from './declaration.ts';
 import { newDeclarationId, newDonationId, newSmallDonationId } from './ids.ts';
-import { retainUntil, addDays, VERBAL_CANCEL_DAYS } from './retention.ts';
+import { retainUntil, verbalClaimableFrom } from './retention.ts';
 import { londonToday } from './validate.ts';
 import type { ValidDeclaration, ValidOfflineDonation, ValidSmallDonation } from './validate.ts';
 import type { Declaration, Donation, DonationIntent, SmallDonation } from './types.ts';
@@ -25,6 +25,9 @@ export interface DeclarationContext {
   amountPence?: number | null;
   /** Online: the text rendered when the intent was written, which is what the donor saw. */
   wordingText?: string;
+  /** Online: the version and tick-box sentence as they were when the donor ticked. */
+  wordingVersion?: string;
+  optInText?: string;
   id?: string;
 }
 
@@ -45,9 +48,9 @@ export function buildDeclaration(v: ValidDeclaration, ctx: DeclarationContext): 
     method: v.method,
     madeOn: v.madeOn,
     madeAt: ctx.now,
-    wordingVersion: DECLARATION_VERSION,
+    wordingVersion: ctx.wordingVersion ?? DECLARATION_VERSION,
     wordingText,
-    optInText: optInText(v.method),
+    optInText: ctx.optInText ?? optInText(v.method),
     enteredBy: ctx.enteredBy,
     enteredAt: ctx.now,
     confirmationSentOn: null,
@@ -76,7 +79,10 @@ export function buildOnlineRecords(intent: DonationIntent, payment: CompletedPay
   const receivedOn = londonToday(payment.at);
   const declaration = intent.giftAid
     ? buildDeclaration(intent.giftAid, {
+      // All three from the intent: a deploy between payment and webhook must not
+      // file the donor's declaration under words they never saw.
       enteredBy: WEBSITE_ACTOR, now, wordingText: intent.wordingText ?? undefined,
+      wordingVersion: intent.wordingVersion ?? undefined, optInText: intent.optInText ?? undefined,
     })
     : null;
   if (declaration) {
@@ -161,7 +167,7 @@ export function confirmationPatch(
   return {
     confirmationSentOn: sentOn,
     confirmationMethod: how,
-    claimableFrom: addDays(sentOn, VERBAL_CANCEL_DAYS),
+    claimableFrom: verbalClaimableFrom(sentOn),
     sheet: queueUpdate(d.sheet, { column: 'N', value: sentOn }),
     history: [...d.history, { at: now, action: `written confirmation sent (${how})`, actor }],
   };
@@ -174,6 +180,18 @@ export function cancellationPatch(d: Declaration, cancelledOn: string, actor: st
     sheet: queueUpdate(d.sheet, { column: 'O', value: cancelledOn }),
     history: [...d.history, { at: now, action: 'cancelled', actor }],
   };
+}
+
+/**
+ * What a cancellation means for one gift. HMRC: an ordinary cancellation stops
+ * future gifts only; a verbal declaration cancelled inside its 30-day window (or
+ * before its written record went out) is void, as if never made, so it covers
+ * nothing. Mirrors the sheet's Status ("Void") and Check ("Given after cancellation").
+ */
+export function cancellationEffect(d: Declaration, giftOn: string): 'not-cancelled' | 'void' | 'gift-after' | 'gift-before' {
+  if (!d.cancelledOn) return 'not-cancelled';
+  if (d.method === 'Verbal' && (!d.claimableFrom || d.cancelledOn < d.claimableFrom)) return 'void';
+  return giftOn >= d.cancelledOn ? 'gift-after' : 'gift-before';
 }
 
 /** Whether a declaration can back a claim today. Mirrors the sheet's Status column, plus the verbal 30 days. */

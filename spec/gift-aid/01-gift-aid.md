@@ -174,8 +174,16 @@ Square ──payment.created/updated──► /api/donate/webhooks/square
 - **Idempotent by state, not by event id.** `payment.created` and `payment.updated` can both
   report `COMPLETED`, and Square retries. Either way the transaction sees the intent already
   `recorded` and does nothing, which is stronger than remembering event ids.
-- The browser still shows "thank you" as soon as `/api/donate` sees `COMPLETED`. Only the
-  *record* waits for the webhook.
+- **Recorded twice over, harmlessly.** When `/api/donate` sees `COMPLETED` in Square's
+  response to the charge, it records the donation there and then, through the same
+  transaction, before the browser shows "thank you". The webhook then finds it already
+  recorded. So a webhook that never arrives (Square gives up after its retries) cannot
+  leave money taken and nothing recorded; and a failure in that first attempt still has
+  the webhook behind it.
+- **A refund that arrives before its payment** (Square does not promise order) gets a 503
+  if the payment is one of ours, so Square retries it once the gift exists.
+- **The gift's date** is Square's capture time (`card_payment_timeline.captured_at`), not
+  `updated_at`, which moves when the payment later changes.
 - Unpaid intents carry `expiresAt` = 30 days and are swept by a Firestore TTL policy. That
   is the only place donor details are held before payment.
 
@@ -216,8 +224,10 @@ sends its own card receipt; this one is the charity's.
 
 - **Guard:** `verifySession(mb_admin)` before anything else, exactly as `/admin/bookings`.
   No session → 302 to `/admin/signin`. The API (`/api/admin/gift-aid`) returns **401**
-  without one, *before reading the body*. Removing someone from `BOOKING_ADMIN_EMAILS`
-  locks them out on their next request.
+  without one, *before reading the body*. Gift Aid has its own list,
+  **`GIFT_AID_ADMIN_EMAILS`** (a repo variable, passed by `deploy.yml`), separate from
+  `BOOKING_ADMIN_EMAILS`. Removing someone from it locks them out of Gift Aid on their next
+  request. Unset, nobody can use the page, so it must be set before the first deploy.
 - `ADMIN_HEADERS` (`no-store`, `noindex, nofollow`, `no-referrer`) and the layout's
   `noindex` meta. Linked from the admin header, never from public pages.
 
@@ -243,10 +253,14 @@ never made.
 - **Records → "Email written confirmation"** (when there is an email address) sends a letter
   stating the declaration, the scope, the wording and the 30-day right to cancel, and records
   today's date. **"Mark as posted"** records a date for a paper letter.
-- Either one sets `confirmationSentOn` and `claimableFrom = confirmationSentOn + 30 days`,
-  and updates column **N** in the sheet.
+- Either one sets `confirmationSentOn` and `claimableFrom = confirmationSentOn + 31 days`,
+  and updates column **N** in the sheet. The donor may cancel "not later than 30 days
+  following the day on which the charity sends him the written record" (SI 2000/2074,
+  reg 5(3)); the sending day is not counted, so a record sent on 25 October can be
+  cancelled up to and including 24 November, and is claimable from 25 November.
 - The sheet waits out the 30 days too: Status reads *In cancellation period* until
-  `claimableFrom`, and *Void* if the donor cancels inside it (Settings row 14 holds the 30).
+  `claimableFrom`, and *Void* if the donor cancels on or before its last day (Settings
+  row 14 holds the 30).
 
 ### Cancelling
 
@@ -285,7 +299,7 @@ ids with a prefix, Crockford base32, `Timestamp` for instants, `LocalDate` strin
   enteredAt: Timestamp;
   confirmationSentOn: LocalDate | null;                // verbal only
   confirmationMethod: 'email' | 'post' | null;
-  claimableFrom: LocalDate | null;                     // verbal: confirmation + 30 days
+  claimableFrom: LocalDate | null;                     // verbal: confirmation + 31 days
   cancelledOn: LocalDate | null;
   scanLink: string | null;
   notes: string | null;
@@ -382,6 +396,13 @@ the same principle as `BOOKING_EMAIL_TRANSPORT`.
    bookkeeper's own entries in that row (Claim ID above all) are never overwritten.
 5. Retried by `POST /api/gift-aid/cron/sync` (Cloud Scheduler, hourly, OIDC as in `08`) and by
    the **Retry** button on the Records tab. Sync is best-effort right after each write too.
+6. **One sync per record at a time.** Those three can overlap, and two syncs that both read
+   the ID column before either appends would add the row twice. Each sync first takes a
+   two-minute lease on the record (`sheetLeaseUntil`, in a transaction); one that cannot is
+   `busy` and leaves it to the holder. The result is written back in a transaction that
+   keeps any cell update queued while the sync ran (a refund, a cancellation).
+7. A row the sheet puts outside its expected columns is **not** written again (that would
+   be a duplicate) and alerts by email, so a person can move it before the next claim.
 
 ### Sheet access
 

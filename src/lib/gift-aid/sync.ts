@@ -9,6 +9,7 @@ import type { Declaration, Donation, SmallDonation, SheetKind } from './types.ts
 import { declarationRow, donationRow, smallDonationRow } from './sheet-rows.ts';
 import { syncRecord, sheetId } from './sheets.ts';
 import type { SheetsApi } from './sheets.ts';
+import { send, alertEmail } from '../booking/email.ts';
 
 export function rowFor(kind: SheetKind, record: Declaration | Donation | SmallDonation): string[] {
   if (kind === 'declaration') return declarationRow(record as Declaration);
@@ -16,16 +17,41 @@ export function rowFor(kind: SheetKind, record: Declaration | Donation | SmallDo
   return smallDonationRow(record as SmallDonation);
 }
 
-export type SyncOutcome = 'synced' | 'failed' | 'disabled' | 'missing' | 'nothing-to-do';
+/** 'busy': another sync holds this record; it will finish the job. */
+export type SyncOutcome = 'synced' | 'failed' | 'disabled' | 'missing' | 'nothing-to-do' | 'busy';
 
-export async function syncOne(store: GiftAidStore, api: SheetsApi, kind: SheetKind, id: string): Promise<SyncOutcome> {
+export async function syncOne(store: GiftAidStore, api: SheetsApi, kind: SheetKind, id: string, now = new Date()): Promise<SyncOutcome> {
   if (!sheetId()) return 'disabled';
+  if (!(await store.acquireSyncLease(kind, id, now))) {
+    return (await store.getRecord(kind, id)) ? 'busy' : 'missing';
+  }
+  // Read after taking the lease, so the state acted on is not one another sync
+  // has since moved past.
   const record = await store.getRecord(kind, id);
   if (!record) return 'missing';
-  if (record.sheet.appended && record.sheet.pendingUpdates.length === 0) return 'nothing-to-do';
+  if (record.sheet.appended && record.sheet.pendingUpdates.length === 0) {
+    await store.setSync(kind, id, record.sheet, []);
+    return 'nothing-to-do';
+  }
   const next = await syncRecord(api, { kind, id, row: rowFor(kind, record), sync: record.sheet });
-  await store.setSync(kind, id, next);
+  await store.setSync(kind, id, next, record.sheet.pendingUpdates);
+  if (next.misplaced) {
+    await alertMisplaced(kind, id, next.lastError ?? '');
+  }
   return next.lastError ? 'failed' : 'synced';
+}
+
+/** A row the sheet put somewhere unexpected needs a person: retrying cannot move it. */
+async function alertMisplaced(kind: SheetKind, id: string, problem: string): Promise<void> {
+  try {
+    await send(alertEmail(`Gift Aid sheet: check the row for ${id}`, [
+      `The ${kind} row for ${id} was written to the sheet, but not where expected: ${problem}.`,
+      'It has not been written again, so there is no duplicate. Please find the row, check it sits under the right',
+      'headings and that no formula column was overwritten, and move it if not. Hold any claim that includes it until then.',
+    ]));
+  } catch (err) {
+    console.error('gift-aid/sync: misplaced-row alert failed', err);
+  }
 }
 
 /** Never throws. A sheet problem must not fail the request that saved the record. */

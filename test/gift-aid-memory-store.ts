@@ -5,8 +5,8 @@
 // exactly: check state, build, write, mark recorded, as one step.
 
 import type { GiftAidStore, OnlineRecords, RecordOutcome, RefundOutcome } from '../src/lib/gift-aid/store.ts';
-import { applyRefundTo, lastGiftPatch } from '../src/lib/gift-aid/store.ts';
-import type { Declaration, Donation, DonationIntent, SmallDonation, SheetKind, SheetSync } from '../src/lib/gift-aid/types.ts';
+import { applyRefundTo, lastGiftPatch, mergeSync, DeclarationInUseError, SYNC_LEASE_MS } from '../src/lib/gift-aid/store.ts';
+import type { CellUpdate, Declaration, Donation, DonationIntent, SmallDonation, SheetKind, SheetSync } from '../src/lib/gift-aid/types.ts';
 
 const clone = <T>(v: T): T => structuredClone(v);
 
@@ -16,6 +16,7 @@ export function memoryStore() {
   const donations = new Map<string, Donation>();
   const small = new Map<string, SmallDonation>();
   const maps = { declaration: declarations, donation: donations, small } as Record<SheetKind, Map<string, any>>;
+  const leases = new Map<string, number>();
 
   const store: GiftAidStore = {
     async createIntent(intent) {
@@ -46,12 +47,18 @@ export function memoryStore() {
     },
     async createDeclaration(d) { declarations.set(d.id, clone(d)); },
     async createDonation(d) {
-      donations.set(d.id, clone(d));
       const decl = d.declarationId ? declarations.get(d.declarationId) : undefined;
+      if (decl?.scope === 'Single' && [...donations.values()].some((x) => x.declarationId === decl.id)) {
+        throw new DeclarationInUseError(decl.id);
+      }
+      donations.set(d.id, clone(d));
       if (decl) {
         const patch = lastGiftPatch(decl, d.receivedOn);
         if (patch) declarations.set(decl.id, { ...decl, ...patch });
       }
+    },
+    async declarationsWithGifts(ids) {
+      return new Set([...donations.values()].map((d) => d.declarationId).filter((x): x is string => Boolean(x && ids.includes(x))));
     },
     async createSmallDonation(s) { small.set(s.id, clone(s)); },
     async getDeclaration(id) { const d = declarations.get(id); return d ? clone(d) : null; },
@@ -78,10 +85,18 @@ export function memoryStore() {
       }
       return out;
     },
-    async setSync(kind, id, sync: SheetSync) {
+    async acquireSyncLease(kind, id, now) {
+      if (!maps[kind].has(id)) return false;
+      const key = `${kind}/${id}`;
+      if ((leases.get(key) ?? 0) > now.getTime()) return false;
+      leases.set(key, now.getTime() + SYNC_LEASE_MS);
+      return true;
+    },
+    async setSync(kind, id, sync: SheetSync, sent: CellUpdate[] = []) {
       const r = maps[kind].get(id);
-      if (r) maps[kind].set(id, { ...r, sheet: clone(sync) });
+      if (r) maps[kind].set(id, { ...r, sheet: clone(mergeSync(r.sheet, sync, sent)) });
+      leases.delete(`${kind}/${id}`);
     },
   };
-  return { store, intents, declarations, donations, small };
+  return { store, intents, declarations, donations, small, leases };
 }

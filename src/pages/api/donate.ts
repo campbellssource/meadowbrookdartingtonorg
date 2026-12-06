@@ -3,13 +3,18 @@
 // The charge itself is unchanged from what production taught us (see
 // spec/booking/04). What is new is that a donation intent is written to Firestore
 // *before* the card is charged, carrying the declaration, and the payment carries
-// the intent id as its reference. The donation is recorded only when Square's
-// webhook confirms the payment (api/donate/webhooks/square.ts), so a declaration
-// can never be lost between "money taken" and "record written", and a payment that
+// the intent id as its reference. The donation is recorded from the intent once
+// Square says the payment completed: straight after the charge, from Square's
+// response, and again (harmlessly) when the webhook arrives
+// (api/donate/webhooks/square.ts). So a declaration is never lost between "money
+// taken" and "record written", even if the webhook never comes, and a payment that
 // fails is never recorded at all. See spec/gift-aid/01.
 
 import type { APIRoute } from 'astro';
-import { DECLARATION_VERSION, renderDeclaration } from '../../lib/gift-aid/declaration.ts';
+import { DECLARATION_VERSION, renderDeclaration, optInText } from '../../lib/gift-aid/declaration.ts';
+import { rateLimit } from '../../lib/booking/store.ts';
+import { recordCompletedPayment } from '../../lib/gift-aid/webhook.ts';
+import { webhookDeps } from '../../lib/gift-aid/service.ts';
 import { validateDeclaration, campaignFor } from '../../lib/gift-aid/validate.ts';
 import { newIntentId } from '../../lib/gift-aid/ids.ts';
 import { firestoreStore } from '../../lib/gift-aid/store.ts';
@@ -20,7 +25,7 @@ export const prerender = false;
 /** How long an unpaid intent (and the donor details in it) survives before TTL removes it. */
 const INTENT_DAYS = 30;
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, clientAddress }) => {
   const accessToken = process.env.SQUARE_ACCESS_TOKEN;
   const locationId = process.env.PUBLIC_SQUARE_LOCATION_ID;
   const environment = process.env.PUBLIC_SQUARE_ENVIRONMENT ?? 'production';
@@ -97,6 +102,27 @@ export const POST: APIRoute = async ({ request }) => {
     );
   }
 
+  // Each attempt writes an intent before the card is checked, so attempts are
+  // limited, as booking/create.ts does. Generous enough for a donor retrying a
+  // declined card; a script filling Firestore with donor-shaped junk is not.
+  try {
+    const [byIp, byEmail] = await Promise.all([
+      rateLimit(`donate:ip:${clientAddress ?? 'unknown'}`, 20, 60),
+      rateLimit(`donate:email:${donorEmail}`, 10, 60),
+    ]);
+    if (!byIp.allowed || !byEmail.allowed) {
+      console.warn('donate: rate limited', { limited: !byIp.allowed ? 'ip' : 'email' });
+      return new Response(
+        JSON.stringify({ error: 'Too many attempts. Please wait a few minutes and try again.' }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+  } catch (err) {
+    // The limiter shares Firestore with the intent; the intent write below fails
+    // the same way, before any money moves.
+    console.error('donate: rate limit check failed', err instanceof Error ? err.message : String(err));
+  }
+
   // Written before the charge. If Firestore is down the donor is asked to try
   // again before any money moves -- better than taking money we cannot record.
   const now = new Date();
@@ -108,6 +134,8 @@ export const POST: APIRoute = async ({ request }) => {
     email: donorEmail,
     giftAid,
     wordingText,
+    wordingVersion: giftAid ? DECLARATION_VERSION : null,
+    optInText: giftAid ? optInText('Online') : null,
     status: 'pending',
     donationId: null,
     declarationId: null,
@@ -160,6 +188,17 @@ export const POST: APIRoute = async ({ request }) => {
   const squareData = await squareRes.json();
 
   if (squareRes.ok && squareData.payment?.status === 'COMPLETED') {
+    // Record now, from Square's own response, rather than only when the webhook
+    // arrives: if it never did, the money would be taken and nothing recorded.
+    // The webhook, when it comes, finds it done. A failure here is not the
+    // donor's problem -- the charge succeeded -- and the webhook remains the retry.
+    try {
+      await recordCompletedPayment(squareData.payment, webhookDeps);
+    } catch (err) {
+      console.error('donate: could not record straight away; the webhook will', {
+        intent: intent.id, err: err instanceof Error ? err.message : String(err),
+      });
+    }
     return new Response(
       JSON.stringify({ success: true }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }

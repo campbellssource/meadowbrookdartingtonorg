@@ -189,9 +189,17 @@ export const CAMPAIGNS: readonly Campaign[] = ['Pool appeal', 'General', 'Event'
 /** Small Donations Scheme limit per gift, and the line the committee uses for cash. */
 export const SMALL_DONATION_MAX_PENCE = 3000;
 
-/** "12.50" or "£12.50" -> 1250. Null for anything else. Never a float in the result. */
+/**
+ * "12.50", "£12.50" or "1,250.00" -> pence. Null for anything else. Never a float
+ * in the result. A comma is accepted only as a thousands separator: "12,50" is a
+ * typo for 12.50, and stripping it would quietly record £1,250.
+ */
 export function parsePounds(input: unknown): number | null {
-  const s = String(input ?? '').trim().replace(/^£/, '').replace(/,/g, '');
+  let s = String(input ?? '').trim().replace(/^£/, '');
+  if (s.includes(',')) {
+    if (!/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(s)) return null;
+    s = s.replace(/,/g, '');
+  }
   const m = /^(\d{1,7})(?:\.(\d{1,2}))?$/.exec(s);
   if (!m) return null;
   return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));

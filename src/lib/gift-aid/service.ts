@@ -61,11 +61,17 @@ export const webhookDeps: WebhookDeps = {
   },
 
   async afterRefunded(donation, refundPence) {
-    await trySync(firestoreStore, googleSheets, 'donation', donation.id);
+    const outcome = await trySync(firestoreStore, googleSheets, 'donation', donation.id);
     const partial = donation.refundedPence < donation.amountPence;
+    // Say what actually happened to the sheet: the bookkeeper claims from it.
+    const sheetLine = outcome === 'synced' || outcome === 'nothing-to-do'
+      ? 'It is now marked Refunded in Firestore and on the Donations tab, so it will not be claimed.'
+      : outcome === 'busy'
+        ? 'It is marked Refunded in Firestore, and the Donations tab is being updated by a sync already running. Check it shows Refunded before the next claim.'
+        : `It is marked Refunded in Firestore, but the Donations tab could NOT be updated just now (${outcome}). Until it shows Refunded, hold any claim that includes ${donation.id}. The hourly job will keep trying.`;
     await alert(`Donation refunded${partial ? ' (partly)' : ''}: ${donation.id}`, [
       `Square refunded ${formatPounds(refundPence)} of donation ${donation.id} (${formatPounds(donation.amountPence)}).`,
-      'It is now marked Refunded in Firestore and on the Donations tab, so it will not be claimed.',
+      sheetLine,
       ...(partial ? ['This was a partial refund. If the remainder should still be claimed, re-enter the net amount as a new donation.'] : []),
     ]);
   },

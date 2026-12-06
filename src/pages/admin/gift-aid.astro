@@ -88,7 +88,7 @@ const syncOn = Boolean(sheetId());
       <div id="ga-msg" class="ga-msg" hidden></div>
 
       {(mode === 'tablet' || mode === 'paper' || mode === 'verbal') && (
-        <form class="ga-card" data-form="declaration" data-mode={mode} novalidate>
+        <form method="post" class="ga-card" data-form="declaration" data-mode={mode} novalidate>
           {mode === 'tablet' && (
             <p class="ga-lead">
               Thank you for supporting Meadowbrook. If you pay UK tax, Gift Aid lets us claim an extra
@@ -112,7 +112,7 @@ const syncOn = Boolean(sheetId());
 
       {mode === 'donation' && (
         <div class="ga-card">
-          <form class="ga-lookup" data-form="lookup" novalidate>
+          <form method="post" class="ga-lookup" data-form="lookup" novalidate>
             <h2>1. Find the donor's declaration</h2>
             <div class="ga-grid">
               <label><span>Last name</span><input name="lastName" required /></label>
@@ -123,7 +123,7 @@ const syncOn = Boolean(sheetId());
             <p class="ga-hint">No declaration? Take one first on the Paper form, Verbal or tablet tab.</p>
           </form>
 
-          <form data-form="donation" novalidate>
+          <form method="post" data-form="donation" novalidate>
             <h2>2. The gift</h2>
             <input type="hidden" name="declarationId" />
             <p class="ga-chosen" id="ga-chosen">No declaration chosen yet.</p>
@@ -151,7 +151,7 @@ const syncOn = Boolean(sheetId());
       )}
 
       {mode === 'small' && (
-        <form class="ga-card" data-form="small" novalidate>
+        <form method="post" class="ga-card" data-form="small" novalidate>
           <p class="ga-lead">
             One line per collection: a bucket, a tin or the contactless reader at an event. Only gifts of
             £30 or less each, and no donor details. These are claimed under the Small Donations Scheme.
@@ -206,7 +206,7 @@ const syncOn = Boolean(sheetId());
           )}
 
           <h2>Find and cancel a declaration</h2>
-          <form class="ga-lookup" data-form="lookup" data-cancel novalidate>
+          <form method="post" class="ga-lookup" data-form="lookup" data-cancel novalidate>
             <div class="ga-grid">
               <label><span>Last name</span><input name="lastName" /></label>
               <label><span>Postcode</span><input name="postcode" autocapitalize="characters" /></label>
@@ -232,12 +232,43 @@ const syncOn = Boolean(sheetId());
     msg.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
+  // Never throws: a dropped connection comes back as an error to show, so the
+  // caller always gets to re-enable its button.
   async function post(payload: Record<string, unknown>): Promise<Record<string, any>> {
-    const res = await fetch('/api/admin/gift-aid', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
-    });
+    let res: Response;
+    try {
+      res = await fetch('/api/admin/gift-aid', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+    } catch {
+      return { ok: false, error: 'Could not reach the server. Check the connection; nothing was saved by this attempt.' };
+    }
     if (res.status === 401) { window.location.href = '/admin/signin'; return {}; }
     return { ...(await res.json().catch(() => ({ error: 'Unexpected response.' }))), ok: res.ok };
+  }
+
+  /**
+   * One save at a time per form. Each save gets a new record ID on the server, so
+   * a double click would record the same gift or collection twice.
+   */
+  async function once(form: HTMLFormElement, run: () => Promise<void>): Promise<void> {
+    if (form.dataset.busy) return;
+    form.dataset.busy = '1';
+    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (button) button.disabled = true;
+    try { await run(); } finally {
+      delete form.dataset.busy;
+      if (button) button.disabled = false;
+    }
+  }
+
+  /** Forget the chosen declaration. Set explicitly: form.reset() leaves a hidden input's value alone. */
+  function clearChosen() {
+    const donation = document.querySelector<HTMLFormElement>('form[data-form="donation"]');
+    const hidden = donation?.querySelector<HTMLInputElement>('[name="declarationId"]');
+    if (hidden) hidden.value = '';
+    const chosen = document.getElementById('ga-chosen');
+    if (chosen) chosen.textContent = 'No declaration chosen yet.';
   }
 
   function fields(form: HTMLFormElement): Record<string, unknown> {
@@ -268,10 +299,11 @@ const syncOn = Boolean(sheetId());
     e.preventDefault();
     const form = e.currentTarget as HTMLFormElement;
     const root = form.querySelector<HTMLElement>('[data-ga]')!;
-    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    button.disabled = true;
-    const data = await post({ action: 'declaration', mode: form.dataset.mode, fields: ga().read(root) });
-    button.disabled = false;
+    if (form.dataset.busy) return;
+    let data: Record<string, any> = {};
+    await once(form, async () => {
+      data = await post({ action: 'declaration', mode: form.dataset.mode, fields: ga().read(root) });
+    });
     ga().showErrors(root, data.fields);
     if (!data.ok) { say(data.error ?? 'That did not save.', 'err'); return; }
     if (form.dataset.mode === 'tablet') {
@@ -289,16 +321,20 @@ const syncOn = Boolean(sheetId());
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const box = form.querySelector<HTMLElement>('.ga-matches')!;
+      // A new search starts from nothing chosen: the next gift must not be saved
+      // against the previous donor because this search failed or found no one.
+      box.replaceChildren();
+      if (!form.hasAttribute('data-cancel')) clearChosen();
       const data = await post({ action: 'lookup', ...fields(form) });
       if (!data.ok) { say(data.error, 'err'); return; }
-      box.replaceChildren();
       if (data.matches.length === 0) { box.textContent = 'No declarations found for that name and postcode.'; return; }
       for (const m of data.matches) {
         const row = document.createElement('div');
         row.className = 'ga-match';
         const status = m.cancelledOn ? `cancelled ${m.cancelledOn}`
-          : m.method === 'Verbal' && !m.confirmationSentOn ? 'verbal, awaiting confirmation'
-            : m.claimable ? 'valid' : `claimable from ${m.claimableFrom}`;
+          : m.usedUp ? 'single donation, already used'
+            : m.method === 'Verbal' && !m.confirmationSentOn ? 'verbal, awaiting confirmation'
+              : m.claimable ? 'valid' : `claimable from ${m.claimableFrom}`;
         const label = document.createElement('div');
         label.innerHTML = '<strong></strong><br><span></span>';
         label.querySelector('strong')!.textContent = `${m.name} · ${m.id}`;
@@ -316,7 +352,9 @@ const syncOn = Boolean(sheetId());
             say(r.ok ? `${r.message}${r.warning ? ` ${r.warning}` : ''}` : r.error, r.ok ? 'ok' : 'err');
           });
         } else {
-          button.textContent = 'Use this';
+          button.textContent = m.usedUp ? 'Already used' : 'Use this';
+          // A Single declaration covers the one gift it came with.
+          button.disabled = Boolean(m.usedUp);
           button.addEventListener('click', () => {
             const donation = document.querySelector<HTMLFormElement>('form[data-form="donation"]')!;
             (donation.querySelector('[name="declarationId"]') as HTMLInputElement).value = m.id;
@@ -332,24 +370,28 @@ const syncOn = Boolean(sheetId());
   document.querySelector<HTMLFormElement>('form[data-form="donation"]')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget as HTMLFormElement;
-    const data = await post({ action: 'donation', fields: fields(form) });
-    markErrors(form, data.fields);
-    if (!data.ok) { say(data.fields ? Object.values(data.fields).join(' ') : data.error, 'err'); return; }
-    form.reset();
-    document.getElementById('ga-chosen')!.textContent = 'No declaration chosen yet.';
-    say(data.warning ? `${data.message} ${data.warning}` : data.message, data.warning ? 'warn' : 'ok');
+    await once(form, async () => {
+      const data = await post({ action: 'donation', fields: fields(form) });
+      markErrors(form, data.fields);
+      if (!data.ok) { say(data.fields ? Object.values(data.fields).join(' ') : data.error, 'err'); return; }
+      form.reset();
+      clearChosen();
+      say(data.warning ? `${data.message} ${data.warning}` : data.message, data.warning ? 'warn' : 'ok');
+    });
   });
 
   document.querySelector<HTMLFormElement>('form[data-form="small"]')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.currentTarget as HTMLFormElement;
-    const raw = fields(form);
-    const inBuilding = raw.inBuilding === 'Y' ? true : raw.inBuilding === 'N' ? false : null;
-    const data = await post({ action: 'small', fields: { ...raw, inBuilding } });
-    markErrors(form, data.fields);
-    if (!data.ok) { say(data.fields ? Object.values(data.fields).join(' ') : data.error, 'err'); return; }
-    form.reset();
-    say(data.warning ? `${data.message} ${data.warning}` : data.message, data.warning ? 'warn' : 'ok');
+    await once(form, async () => {
+      const raw = fields(form);
+      const inBuilding = raw.inBuilding === 'Y' ? true : raw.inBuilding === 'N' ? false : null;
+      const data = await post({ action: 'small', fields: { ...raw, inBuilding } });
+      markErrors(form, data.fields);
+      if (!data.ok) { say(data.fields ? Object.values(data.fields).join(' ') : data.error, 'err'); return; }
+      form.reset();
+      say(data.warning ? `${data.message} ${data.warning}` : data.message, data.warning ? 'warn' : 'ok');
+    });
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((button) => {
