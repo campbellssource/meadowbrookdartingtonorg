@@ -95,6 +95,12 @@ import KeepInTouch from '../components/KeepInTouch.astro';
             </span>
           </label>
 
+          {/* Honeypot: hidden from people, filled in by bots. Off-screen rather than
+              display:none, and out of the tab order and accessibility tree. */}
+          <div class="honeypot" aria-hidden="true">
+            <label>Website <input type="text" id="website" name="website" tabindex="-1" autocomplete="off" /></label>
+          </div>
+
           <div id="form-error" class="form-message form-message--error" hidden></div>
 
           <button type="submit" class="mw-btn mw-btn-primary" id="submit-btn">Sign up to deliver</button>
@@ -586,7 +592,10 @@ import KeepInTouch from '../components/KeepInTouch.astro';
       const res = await fetch('/api/leaflet-claim', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, firstName, lastName, phone, zones: [...selected] }),
+        body: JSON.stringify({
+          email, firstName, lastName, phone, zones: [...selected],
+          website: (el('website') as HTMLInputElement).value,
+        }),
       });
       const data = await res.json();
       if (data.success) {
@@ -901,4 +910,13 @@ import KeepInTouch from '../components/KeepInTouch.astro';
   .leaflet-tooltip .tt-taken { color: #b4791f; }
   .leaflet-tooltip .tt-mine { color: #4854b5; }
   .leaflet-tooltip .tt-delivered { color: #6b7177; }
+
+  /* Off-screen rather than display:none: some bots skip anything set to none. */
+  .honeypot {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
 </style>
