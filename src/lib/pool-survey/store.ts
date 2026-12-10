@@ -29,6 +29,8 @@ export interface SurveyResponse {
 export interface SurveyStore {
   create(r: SurveyResponse): Promise<void>;
   get(id: string): Promise<SurveyResponse | null>;
+  /** Every response, for the results page. Hundreds, not millions. */
+  listAll(): Promise<SurveyResponse[]>;
   /** Oldest first, so the sheet stays roughly in submission order. */
   listPending(limit: number): Promise<string[]>;
   /** False if another sync holds this response. */
@@ -71,6 +73,12 @@ export const firestoreSurveyStore: SurveyStore = {
     const db = await getDb();
     const snap = await db.collection(COLLECTION).doc(id).get();
     return snap.exists ? revive<SurveyResponse>(snap.data()) : null;
+  },
+
+  async listAll() {
+    const db = await getDb();
+    const snap = await db.collection(COLLECTION).get();
+    return snap.docs.map((d) => revive<SurveyResponse>(d.data()));
   },
 
   async listPending(limit) {

@@ -163,6 +163,7 @@ function memoryStore(): SurveyStore & { rows: Map<string, SurveyResponse> } {
     rows,
     async create(r) { if (rows.has(r.id)) throw new Error('exists'); rows.set(r.id, structuredClone(r)); },
     async get(id) { const r = rows.get(id); return r ? structuredClone(r) : null; },
+    async listAll() { return [...rows.values()].map((r) => structuredClone(r)); },
     async listPending(limit) { return [...rows.values()].filter((r) => !r.sheet.appended).slice(0, limit).map((r) => r.id); },
     async acquireLease(id, now) {
       if (!rows.has(id)) return false;
@@ -307,5 +308,120 @@ describe('POST /api/pool-survey', () => {
     assert.equal(res.status, 303);
     assert.equal(res.headers.get('location'), '/pool-survey/thank-you');
     assert.equal([...store.rows.values()][0].answers.children?.age5to8, 2);
+  });
+});
+
+// ---- Results page ----
+
+import { summarise } from '../src/lib/pool-survey/summary.ts';
+import { lookupSector, locateSectors } from '../src/lib/pool-survey/geo.ts';
+import type { GeoCache, Point } from '../src/lib/pool-survey/geo.ts';
+import { sampleResponses } from '../src/lib/pool-survey/sample.ts';
+import { isPoolSurveyAdmin, canSignIn, adminHome } from '../src/lib/booking/admin-auth.ts';
+import { readFileSync } from 'node:fs';
+
+const resp = (id: string, at: string, over: Record<string, unknown> = {}): SurveyResponse => {
+  const r = validate(full(over));
+  assert.ok(r.ok);
+  return { id, submittedAt: new Date(at), answers: r.answers, sheet: newSync() };
+};
+
+describe('results summary', () => {
+  const rs = [
+    resp('PS-1', '2027-01-10T10:00:00Z'),
+    resp('PS-2', '2027-01-20T10:00:00Z', { postcode: 'TQ9 5AB', visitsMeadowbrook: 'No', wouldUse: 'Possibly' }),
+    resp('PS-3', '2027-02-10T10:00:00Z', { swimPlaces: ["I don't currently swim"], household: ['No one in my household'], wouldUse: 'Definitely not' }),
+  ];
+
+  test('headline counts', () => {
+    const s = summarise(rs);
+    assert.equal(s.total, 3);
+    assert.equal(s.visitors, 2);
+    assert.equal(s.wouldUse, 1);
+    assert.equal(s.likelyRegular, 1);
+    assert.equal(s.nonSwimmers, 1);
+  });
+
+  test('by sector, busiest first', () => {
+    const s = summarise(rs);
+    assert.deepEqual(s.sectors.map((x) => [x.sector, x.total, x.visitors]), [['TQ9 6', 2, 2], ['TQ9 5', 1, 0]]);
+  });
+
+  test('follow-up questions count only the people who were asked', () => {
+    const s = summarise(rs);
+    assert.equal(s.questions.find((q) => q.key === 'swimFrequency')!.of, 2);
+    assert.equal(s.questions.find((q) => q.key === 'visitFrequency')!.of, 2);
+  });
+
+  test('date filter, in London days, inclusive', () => {
+    assert.equal(summarise(rs, { to: '2027-01-31' }).total, 2);
+    assert.equal(summarise(rs, { from: '2027-01-20', to: '2027-01-20' }).total, 1);
+  });
+
+  test('sample data is valid and plentiful', () => {
+    const s = summarise(sampleResponses());
+    assert.ok(s.total > 150);
+    assert.ok(s.sectors.length > 8);
+  });
+});
+
+describe('sector locations', () => {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+  test('averages the sector\'s postcodes', async () => {
+    const f = (async () => json({ result: [
+      { postcode: 'TQ9 6AA', latitude: 50.4, longitude: -3.7 },
+      { postcode: 'TQ9 6AB', latitude: 50.5, longitude: -3.8 },
+      { postcode: 'TQ9 7ZZ', latitude: 99, longitude: 99 }, // a different sector
+    ] })) as typeof fetch;
+    const p = await lookupSector('TQ9 6', f);
+    assert.ok(p && Math.abs(p.lat - 50.45) < 1e-9 && Math.abs(p.lng + 3.75) < 1e-9 && !p.approximate);
+  });
+
+  test('falls back to the district, marked approximate', async () => {
+    const f = (async (url: string) => (String(url).includes('/outcodes/')
+      ? json({ result: { latitude: 50.4, longitude: -3.6 } }) : json({ result: null }))) as typeof fetch;
+    assert.deepEqual(await lookupSector('TQ9 9', f), { lat: 50.4, lng: -3.6, approximate: true });
+  });
+
+  test('cached sectors are not looked up again; failures are left off', async () => {
+    const stored = new Map<string, Point>([['TQ9 6', { lat: 1, lng: 2, approximate: false }]]);
+    const cache: GeoCache = { async get(s) { return new Map(s.filter((x) => stored.has(x)).map((x) => [x, stored.get(x)!])); }, async put(s, p) { stored.set(s, p); } };
+    let calls = 0;
+    const f = (async () => { calls += 1; throw new Error('offline'); }) as typeof fetch;
+    const out = await locateSectors(['TQ9 6', 'TQ9 5'], cache, f);
+    assert.deepEqual([...out.keys()], ['TQ9 6']);
+    assert.equal(calls, 2); // TQ9 5: sector, then district; TQ9 6 never asked
+  });
+});
+
+describe('who can see the results', () => {
+  const saved = { ...process.env };
+  beforeEach(() => {
+    process.env.BOOKING_ADMIN_EMAILS = 'bookings@meadowbrookdartington.org';
+    process.env.GIFT_AID_ADMIN_EMAILS = 'treasurer@meadowbrookdartington.org';
+    process.env.POOL_SURVEY_ADMIN_EMAILS = 'pool.group@example.com';
+  });
+  afterEach(() => { for (const k of ['BOOKING_ADMIN_EMAILS', 'GIFT_AID_ADMIN_EMAILS', 'POOL_SURVEY_ADMIN_EMAILS']) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } });
+
+  test('the pool group, and the other admin lists; nobody else', () => {
+    for (const e of ['pool.group@example.com', 'bookings@meadowbrookdartington.org', 'treasurer@meadowbrookdartington.org']) {
+      assert.ok(isPoolSurveyAdmin(e), e);
+    }
+    assert.ok(!isPoolSurveyAdmin('someone@example.com'));
+  });
+
+  test('the pool group can sign in, and lands on the results', () => {
+    assert.ok(canSignIn('pool.group@example.com'));
+    assert.equal(adminHome('pool.group@example.com'), '/admin/pool-survey');
+    assert.equal(adminHome('bookings@meadowbrookdartington.org'), '/admin/bookings');
+  });
+
+  test('the page checks the session, and only previews/dev skip it', () => {
+    const src = readFileSync('src/pages/admin/pool-survey.astro', 'utf8');
+    assert.match(src, /verifySession\(.*isPoolSurveyAdmin\)/);
+    assert.match(src, /const openWithoutSignIn = isPreview \|\| import\.meta\.env\.DEV;/);
+    assert.match(src, /if \(!actor && !openWithoutSignIn\) return Astro\.redirect\('\/admin\/signin', 302\);/);
+    assert.match(src, /const sample = openWithoutSignIn &&/);
   });
 });
