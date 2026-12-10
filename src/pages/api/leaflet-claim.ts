@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { getZones, addToBrevoList } from '../../lib/leaflet.ts';
+import type { ClaimOutcome } from '../../lib/leaflet.ts';
 import { recordClaim, isSheetConfigured } from '../../lib/leaflet-sheet.ts';
 import { rateLimitLocal } from '../../lib/booking/cache.ts';
 
@@ -37,10 +38,14 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     return json({ error: 'Invalid request.' }, 400);
   }
 
-  // A bot gets the same reply as a person, with no zones recorded.
+  // A bot gets the reply a person would get -- a lead role on each zone it asked
+  // for -- but nothing is recorded and Brevo is never called.
   if (honeypot) {
     console.warn(`Leaflet honeypot filled; dropping claim for ${email}.`);
-    return json({ success: true, outcomes: [] });
+    const outcomes: ClaimOutcome[] = [...new Set(zones.map((z) => z.trim()))]
+      .filter(Boolean)
+      .map((zone) => ({ zone, role: 'primary' }));
+    return json({ success: true, outcomes });
   }
   if (clientAddress && !rateLimitLocal(`leaflet:${clientAddress}`, CLAIMS_PER_HOUR, 60)) {
     return json({ error: 'Too many sign-ups from here. Please try again in an hour.' }, 429);

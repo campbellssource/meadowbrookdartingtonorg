@@ -100,15 +100,38 @@ describe('an address Brevo already knows', () => {
   });
 
   test('a plain newsletter sign-up is not marked as a volunteer', async () => {
-    stubBrevo({ [KNOWN]: [200, { id: 1 }], 'POST /contacts': [204, null] });
+    stubBrevo({ [KNOWN]: [200, { id: 1, listIds: [2] }], 'POST /contacts': [204, null] });
     await post({ email: 'rosa@example.com', firstName: 'Rosa' });
     assert.deepEqual(calls[1].body.attributes, { FIRSTNAME: 'Rosa' });
   });
 
   test('no name given means no attributes at all, rather than empty strings', async () => {
-    stubBrevo({ [KNOWN]: [200, { id: 1 }], 'POST /contacts': [204, null] });
+    stubBrevo({ [KNOWN]: [200, { id: 1, listIds: [2] }], 'POST /contacts': [204, null] });
     await post({ email: 'rosa@example.com' });
     assert.equal('attributes' in calls[1].body, false);
+  });
+});
+
+describe('an address in Brevo but not on this list', () => {
+  // The leaflet and booking forms add contacts to other lists without a
+  // confirmation step. Being known to Brevo is not consent to the newsletter.
+  test('a leaflet-only contact is sent round double opt-in, not added directly', async () => {
+    stubBrevo({
+      [KNOWN]: [200, { id: 1, listIds: [3] }],
+      'POST /contacts/doubleOptinConfirmation': [201, {}],
+    });
+    const res = await post({ email: 'rosa@example.com', firstName: 'Rosa' });
+
+    assert.deepEqual(await res.json(), { success: true, confirm: true });
+    assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`),
+      ['GET /contacts/rosa%40example.com', 'POST /contacts/doubleOptinConfirmation']);
+  });
+
+  test('a contact with no lists at all is confirmed too', async () => {
+    stubBrevo({ [KNOWN]: [200, { id: 1, listIds: [] }], 'POST /contacts/doubleOptinConfirmation': [201, {}] });
+    const res = await post({ email: 'rosa@example.com' });
+    assert.deepEqual(await res.json(), { success: true, confirm: true });
+    assert.equal(calls.some((c) => c.method === 'POST' && c.path === '/contacts'), false);
   });
 });
 
@@ -122,7 +145,8 @@ describe('the honeypot', () => {
   });
 
   test('looks exactly like success, so a bot learns nothing from the difference', async () => {
-    stubBrevo({ [KNOWN]: [200, { id: 1 }], 'POST /contacts': [204, null] });
+    // Bots sign up with addresses we have never seen, so compare against that.
+    stubBrevo({ [KNOWN]: UNKNOWN, 'POST /contacts/doubleOptinConfirmation': [201, {}] });
     const trapped = await post({ email: 'rosa@example.com', website: 'spam' });
     calls = [];
     const real = await post({ email: 'rosa@example.com' });
@@ -181,7 +205,7 @@ describe('when Brevo has no VOLUNTEER attribute', () => {
     globalThis.fetch = (async (url: any, init: any = {}) => {
       const path = String(url).replace('https://api.brevo.com/v3', '');
       calls.push({ path, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : null });
-      if (path.startsWith('/contacts/rosa')) return new Response(JSON.stringify({ id: 1 }), { status: 200 });
+      if (path.startsWith('/contacts/rosa')) return new Response(JSON.stringify({ id: 1, listIds: [2] }), { status: 200 });
       seen += 1;
       return seen === 1
         ? new Response(JSON.stringify({ message: 'Invalid attributes: VOLUNTEER' }), { status: 400 })
@@ -194,7 +218,7 @@ describe('when Brevo has no VOLUNTEER attribute', () => {
   });
 
   test('a 400 about anything else is not retried', async () => {
-    stubBrevo({ [KNOWN]: [200, { id: 1 }], 'POST /contacts': [400, { message: 'Invalid email address' }] });
+    stubBrevo({ [KNOWN]: [200, { id: 1, listIds: [2] }], 'POST /contacts': [400, { message: 'Invalid email address' }] });
     const res = await post({ email: 'rosa@example.com', volunteer: true });
 
     assert.equal(calls.length, 2);

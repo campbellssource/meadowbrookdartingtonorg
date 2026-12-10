@@ -24,11 +24,15 @@ function post(body: unknown, ip?: string): Promise<Response> {
 const claim = { email: 'rosa@example.com', firstName: 'Rosa', zones: ['Cott'] };
 
 describe('the leaflet honeypot', () => {
-  test('a filled hidden field looks like success and touches nothing', async () => {
+  test('a filled hidden field gets a believable reply and touches nothing', async () => {
     fetched = 0;
-    const res = await post({ ...claim, website: 'http://spam.example' });
+    const res = await post({ ...claim, zones: ['Cott', 'Cott', 'Brimhay'], website: 'http://spam.example' });
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { success: true, outcomes: [] });
+    // Shaped like a real claim, so a bot cannot spot the trap by an empty result.
+    assert.deepEqual(await res.json(), {
+      success: true,
+      outcomes: [{ zone: 'Cott', role: 'primary' }, { zone: 'Brimhay', role: 'primary' }],
+    });
     assert.equal(fetched, 0);
   });
 

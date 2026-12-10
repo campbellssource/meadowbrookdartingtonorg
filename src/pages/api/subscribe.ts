@@ -123,11 +123,12 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     return json({ error: 'Invalid request.' }, 400);
   }
 
-  // Answer a bot exactly as we answer a person, so it has nothing to learn from
-  // the difference and no reason to come back and try another shape.
+  // Answer a bot exactly as we answer a person signing up with a new address --
+  // which is what bots use -- so it has nothing to learn from the difference and
+  // no reason to come back without the hidden field.
   if (honeypot) {
     console.warn(`Honeypot filled ("${honeypot.slice(0, 60)}"); dropping sign-up for ${email}.`);
-    return json({ success: true, confirm: false }, 200);
+    return json({ success: true, confirm: true }, 200);
   }
 
   if (clientAddress && !rateLimitLocal(`subscribe:${clientAddress}`, SIGNUPS_PER_HOUR, 60)) {
@@ -168,8 +169,19 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     return json({ error: 'Something went wrong. Please try again.' }, 502);
   }
 
-  const result = existing.status === 200
-    // Already in Brevo, so the address has been confirmed before. Sending them
+  // Being in Brevo is not the same as having confirmed this list. The leaflet
+  // form and the booking form create contacts on other lists without a
+  // confirmation step, so only someone already on *this* list skips the loop.
+  let onList = false;
+  if (existing.status === 200) {
+    try {
+      const contact = JSON.parse(existing.text) as { listIds?: unknown };
+      onList = Array.isArray(contact.listIds) && contact.listIds.includes(listId);
+    } catch { /* unreadable: treat as not on the list, and confirm */ }
+  }
+
+  const result = onList
+    // Already on the list, so the address has been confirmed before. Sending them
     // round the double opt-in loop again would mean an existing subscriber who
     // volunteers stays unflagged until they fish a second email out of a spam
     // folder. Bots do not reuse addresses that are already on the list.
@@ -195,7 +207,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       }),
     }), attributes, email);
 
-  const confirm = existing.status === 404;
+  const confirm = !onList;
 
   // 201 created, 204 updated, 200 accepted for confirmation
   if ([200, 201, 204].includes(result.status)) {
