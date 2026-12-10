@@ -175,7 +175,7 @@ export const POST: APIRoute = async ({ request, url }) => {
     const eventBody = buildEvent({
       room, name: booking.customer.name, phone: booking.customer.phone ?? '',
       email: booking.customer.email, start, end, pricePence: newPrice, reference: ref,
-      passCode: doorCode.code, isTest: process.env.NODE_ENV !== 'production',
+      passCode: doorCode.code, notes: booking.customer.notes, isTest: process.env.NODE_ENV !== 'production',
     });
     try {
       if (calendarEventId) {
@@ -236,6 +236,7 @@ export const POST: APIRoute = async ({ request, url }) => {
       pricePence: newPrice, customerName: booking.customer.name,
       customerEmail: booking.customer.email,
       manageUrl: new URL(`/bookings/${ref}`, canonicalOrigin(url.origin)).toString(),
+      ...(booking.customer.notes ? { notes: booking.customer.notes } : {}),
     };
     try {
       await send(amendmentEmail(summary, decision));
