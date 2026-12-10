@@ -19,7 +19,7 @@ work in.
 
 | What | Where |
 |---|---|
-| Survey | `/pool-survey`. Hidden: not in the nav or linked from any page, `noindex`. |
+| Survey | `/pool-survey`. Not in the nav, `noindex`. Linked from a call to action at the top of `/facilities/pool` (`?src=pool-page`). |
 | Thank-you | `/pool-survey/thank-you`: share the survey, donate, get involved, DRA social, updates, socials, back to the pool page |
 | Questions and options | `src/lib/pool-survey/questions.ts`. The page, the API and the sheet headings all read from it. |
 | Validation and skip logic | `src/lib/pool-survey/validate.ts` (pure, tested) |
@@ -117,11 +117,10 @@ applications it supports are decided, and **no later than 31 December 2028**, th
 the collection. The sheet stays with the working group as the research record. Nothing is
 automated; it's a single collection delete.
 
-## Privacy policy: draft additions (not applied)
+## Privacy policy
 
-The live policy is the Google Doc behind `/privacy` (`spec/booking/12`). It currently says
-nothing about surveys. As with the Gift Aid wording, these are drafts for whoever maintains
-the policy; nothing has been changed in the live doc.
+Applied to the live Google Doc behind `/privacy` on 10 Dec 2026 ("Last updated" bumped):
+sections 2, 3, 4, 5, 7, 11 and 12. What was added, roughly:
 
 ### Section 2: What we collect
 
