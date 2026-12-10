@@ -27,6 +27,9 @@ const sources = [
   ...walk('src/lib/gift-aid'),
   ...walk('src/pages/api/donate'),
   ...walk('src/pages/api/gift-aid'),
+  ...walk('src/lib/pool-survey'),
+  ...walk('src/pages/api/pool-survey'),
+  'src/pages/api/pool-survey.ts',
   'src/pages/api/donate.ts',
   'src/components/BookingWidget.astro',
 ];
@@ -67,6 +70,7 @@ const DELIBERATELY_ABSENT: Record<string, string> = {
   NODE_ENV: 'set by the container image',
   BOOKING_FIRESTORE_DATABASE: 'production uses the default database; only PR previews name one',
   GIFT_AID_SHEETS_SA_JSON: 'escape hatch only; the Workspace blocks key creation, so impersonation is used',
+  DEV: 'Vite build-time flag (import.meta.env.DEV), false in every production build',
   ORIGIN: 'legacy name, read only as a fallback to PUBLIC_SITE_ORIGIN',
 };
 

@@ -14,6 +14,25 @@ import Layout from '../../layouts/Layout.astro';
       <span class="mw-eyebrow">Community facility</span>
       <h1>Swimming Pool</h1>
       <p>Built by the community in 1975. Being rebuilt by it again.</p>
+      <div class="pool-hero-actions">
+        <a href="/pool-survey?src=pool-hero" class="mw-btn mw-btn-ink">Take the pool survey</a>
+        <a href="/donate?campaign=pool" class="mw-btn pool-hero-donate">Donate</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- POOL SURVEY -->
+  <section class="mw-sect tight pool-survey-sect">
+    <div class="mw-wrap">
+      <a class="pool-survey-cta" href="/pool-survey?src=pool-page">
+        <img src="/assets/illustrations/pool-icon.png" alt="" width="88" height="88" />
+        <div class="pool-survey-cta-text">
+          <span class="pool-survey-cta-eyebrow">Pool survey &middot; 5 minutes</span>
+          <strong>Would you use a new pool here?</strong>
+          <span>Tell us how you use Meadowbrook now and how you&rsquo;d use the pool. It&rsquo;s anonymous, and every answer helps us make the case to funders.</span>
+        </div>
+        <span class="mw-btn pool-survey-cta-btn">Take the survey</span>
+      </a>
     </div>
   </section>
 
@@ -205,6 +224,33 @@ import Layout from '../../layouts/Layout.astro';
 </Layout>
 
 <style>
+  /* ---- Hero buttons ---- */
+  .pool-hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+  .pool-hero-donate { background: #fff; color: #000; }
+
+  /* ---- Survey call to action ---- */
+  .pool-survey-sect { padding-bottom: 0; }
+  .pool-survey-cta {
+    display: grid; grid-template-columns: auto 1fr auto; gap: var(--space-6); align-items: center;
+    background: #000; color: #fff; border-radius: var(--r-xl); padding: var(--space-6) var(--space-7);
+    text-decoration: none; transition: transform 0.2s ease;
+  }
+  .pool-survey-cta:hover { transform: translateY(-3px); text-decoration: none; }
+  .pool-survey-cta img { width: 96px; height: 96px; padding: 14px; box-sizing: border-box; border-radius: 50%; background: #20B9DB; }
+  .pool-survey-cta-text { display: grid; gap: var(--space-2); }
+  .pool-survey-cta-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #20B9DB; }
+  .pool-survey-cta strong {
+    font-family: var(--font-display); font-weight: 300; text-transform: uppercase; letter-spacing: 0.1em;
+    font-size: clamp(1.5rem, 3.2vw, 2.4rem); line-height: 1.1;
+  }
+  .pool-survey-cta-text > span:last-child { opacity: 0.85; max-width: 52ch; line-height: 1.5; }
+  .pool-survey-cta-btn { background: #20B9DB; color: #000; white-space: nowrap; }
+  .pool-survey-cta:hover .pool-survey-cta-btn { background: #fff; }
+  @media (max-width: 760px) {
+    .pool-survey-cta { grid-template-columns: 1fr; gap: var(--space-4); padding: var(--space-6); }
+    .pool-survey-cta img { width: 72px; height: 72px; padding: 10px; }
+    .pool-survey-cta-btn { justify-self: start; }
+  }
   /* ---- Latest update ---- */
   .pool-update {
     display: grid;
