@@ -3,7 +3,7 @@
  * Creates upcoming Coffee Club event files if they don't already exist.
  *
  * Coffee Club is a weekly get-together for the over-55s, every Wednesday
- * 10:30am–12pm at Pizzalogica, Meadowbrook. This script keeps the next few
+ * 9:30am–12pm at Pizzalogica, Meadowbrook. This script keeps the next few
  * Wednesdays populated. Run it weekly via GitHub Actions.
  *
  * IMPORTANT — how to skip a week:
@@ -33,7 +33,7 @@ const flag = (name) => {
 const WEEKS_AHEAD = flag('--weeks') ?? 3; // how many upcoming Wednesdays to keep
 
 const WEEKDAY    = 3;          // 0=Sun … 3=Wed
-const START_TIME = '10:30am';
+const START_TIME = '9:30am';
 const END_TIME   = '12pm';
 const LOCATION   = 'Meadowbrook, Dartington';
 
@@ -114,7 +114,7 @@ All welcome. Come for the jobs, the games, or just the coffee and company.
 
 ---
 
-Coffee Club runs **every Wednesday from 10:30am to 12pm** at Meadowbrook. Just occasionally a week is off — if you're not sure, ask us on [Facebook](https://www.facebook.com/meadowbrookdartington) or [Instagram](https://www.instagram.com/meadowbrookdartington/) and we'll let you know.
+Coffee Club runs **every Wednesday from 9:30am to 12pm** at Meadowbrook. Just occasionally a week is off — if you're not sure, ask us on [Facebook](https://www.facebook.com/meadowbrookdartington) or [Instagram](https://www.instagram.com/meadowbrookdartington/) and we'll let you know.
 `;
 
   mkdirSync(bodyDir, { recursive: true });
