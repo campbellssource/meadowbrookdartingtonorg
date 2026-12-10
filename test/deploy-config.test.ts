@@ -70,6 +70,7 @@ const DELIBERATELY_ABSENT: Record<string, string> = {
   NODE_ENV: 'set by the container image',
   BOOKING_FIRESTORE_DATABASE: 'production uses the default database; only PR previews name one',
   GIFT_AID_SHEETS_SA_JSON: 'escape hatch only; the Workspace blocks key creation, so impersonation is used',
+  DEV: 'Vite build-time flag (import.meta.env.DEV), false in every production build',
   ORIGIN: 'legacy name, read only as a fallback to PUBLIC_SITE_ORIGIN',
 };
 

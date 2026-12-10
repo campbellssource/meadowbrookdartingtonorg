@@ -29,6 +29,19 @@ work in.
 | API | `POST /api/pool-survey`, `POST /api/pool-survey/cron/sync` |
 | Tests | `test/pool-survey.test.ts` |
 
+## Results page: `/admin/pool-survey`
+
+For the working group, behind the admin Google sign-in.
+
+- **Who:** `POOL_SURVEY_ADMIN_EMAILS` (a repo variable, passed by `deploy.yml`) for pool group members, plus anyone on the bookings or Gift Aid lists. Pool-group-only people land here after signing in. Linked from the bookings and Gift Aid admin headers.
+- **Headline tiles:** responses, % visiting Meadowbrook now, % who'd definitely/probably use a pool, likely regulars, households with children, non-swimmers.
+- **Map:** one circle per postcode sector, sized by count (area proportional, all layers on the same scale, so they're comparable). Layers: all responses / visit Meadowbrook now (existing catchment) / would use the pool / likely regulars (potential catchment), plus a table of every sector.
+  - Positions come from postcodes.io (ONS open data, no key): the average of the sector's postcodes, falling back to the district centre (drawn dashed, marked approximate). Each sector is looked up once and cached in Firestore (`postcodeSectorCentroids`). Map tiles are OpenStreetMap, as on the leaflet page.
+- **Charts:** every question, each with its own base (e.g. swim frequency is out of people who swim), plus where the link came from (`?src=`).
+- **Comments and "other" answers**, newest first.
+- **Date filter** (from/to, London days, inclusive) for data cuts such as the lottery deadline.
+- **Previews and local development:** admin sign-in doesn't work there, and the database holds only test answers, so the page opens without signing in, with a banner, and `?sample=1` shows 180 made-up responses (`lib/pool-survey/sample.ts`). Both are build-time checks; production always requires sign-in (pinned by a test).
+
 ## Changes from the draft in the research plan
 
 | Draft | Built | Why |

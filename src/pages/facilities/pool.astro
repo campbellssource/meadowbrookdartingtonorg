@@ -14,6 +14,10 @@ import Layout from '../../layouts/Layout.astro';
       <span class="mw-eyebrow">Community facility</span>
       <h1>Swimming Pool</h1>
       <p>Built by the community in 1975. Being rebuilt by it again.</p>
+      <div class="pool-hero-actions">
+        <a href="/pool-survey?src=pool-hero" class="mw-btn mw-btn-ink">Take the pool survey</a>
+        <a href="/donate?campaign=pool" class="mw-btn pool-hero-donate">Donate</a>
+      </div>
     </div>
   </section>
 
@@ -220,6 +224,10 @@ import Layout from '../../layouts/Layout.astro';
 </Layout>
 
 <style>
+  /* ---- Hero buttons ---- */
+  .pool-hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+  .pool-hero-donate { background: #fff; color: #000; }
+
   /* ---- Survey call to action ---- */
   .pool-survey-sect { padding-bottom: 0; }
   .pool-survey-cta {
