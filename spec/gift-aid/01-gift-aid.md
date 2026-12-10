@@ -511,6 +511,10 @@ gcloud iam service-accounts add-iam-policy-binding \
   --role=roles/iam.serviceAccountTokenCreator
 # and for local testing, your own account:
 #   --member=user:michael.campbell@meadowbrookdartington.org
+# The impersonated identity bills its Sheets calls to meadowbrook-booking, so the
+# API must be on there. Without it every write fails with "Sheets 403: Google
+# Sheets API has not been used in project 589441216473".
+gcloud services enable sheets.googleapis.com --project=meadowbrook-booking
 
 # 2. Share the spreadsheet (Share → Editor) with
 #    gift-aid-sheets@meadowbrook-booking.iam.gserviceaccount.com. Untick "Notify".
@@ -527,10 +531,13 @@ gcloud firestore fields ttls update expiresAt --collection-group=donationIntents
 #    for it (input hidden, checked for a doubled paste) and grants the accessor role:
 bash spec/booking/setup-secrets.sh
 
-# 5. Hourly sheet retry.
+# 5. Hourly sheet retry. The Origin header is required: Astro refuses a POST
+#    without a same-site Origin with a 403, before the OIDC check runs. The
+#    booking cron jobs send the same header.
 gcloud scheduler jobs create http gift-aid-sheet-sync --project=meadowbrook-booking \
   --location=europe-west2 --schedule="40 * * * *" --time-zone=Europe/London \
   --uri=https://meadowbrookdartington.org/api/gift-aid/cron/sync --http-method=POST \
+  --headers=Origin=https://meadowbrookdartington.org \
   --oidc-service-account-email=booking-scheduler@meadowbrook-booking.iam.gserviceaccount.com \
   --oidc-token-audience=https://meadowbrookdartington.org/api/gift-aid/cron/sync
 ```
