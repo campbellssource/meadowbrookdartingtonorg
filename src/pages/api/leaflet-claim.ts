@@ -1,6 +1,15 @@
 import type { APIRoute } from 'astro';
-import { getZones, addToBrevoList } from '../../lib/leaflet';
-import { recordClaim, isSheetConfigured } from '../../lib/leaflet-sheet';
+import { getZones, addToBrevoList } from '../../lib/leaflet.ts';
+import { recordClaim, isSheetConfigured } from '../../lib/leaflet-sheet.ts';
+import { rateLimitLocal } from '../../lib/booking/cache.ts';
+
+/**
+ * Same defences as /api/subscribe: a hidden field people never fill in, and a cap
+ * per address. A claim here writes to the zone sheet as well as the Brevo
+ * leaflet list, so a bot getting through would also take zones off the map.
+ */
+const HONEYPOT_FIELD = 'website';
+const CLAIMS_PER_HOUR = 10;
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -8,12 +17,13 @@ const json = (data: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json' },
   });
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, clientAddress }) => {
   let email = '';
   let firstName = '';
   let lastName = '';
   let phone = '';
   let zones: string[] = [];
+  let honeypot = '';
 
   try {
     const body = await request.json();
@@ -22,8 +32,18 @@ export const POST: APIRoute = async ({ request }) => {
     lastName = String(body.lastName ?? '').trim();
     phone = String(body.phone ?? '').trim();
     zones = Array.isArray(body.zones) ? body.zones.map((z: unknown) => String(z)) : [];
+    honeypot = String(body[HONEYPOT_FIELD] ?? '').trim();
   } catch {
     return json({ error: 'Invalid request.' }, 400);
+  }
+
+  // A bot gets the same reply as a person, with no zones recorded.
+  if (honeypot) {
+    console.warn(`Leaflet honeypot filled; dropping claim for ${email}.`);
+    return json({ success: true, outcomes: [] });
+  }
+  if (clientAddress && !rateLimitLocal(`leaflet:${clientAddress}`, CLAIMS_PER_HOUR, 60)) {
+    return json({ error: 'Too many sign-ups from here. Please try again in an hour.' }, 429);
   }
 
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {

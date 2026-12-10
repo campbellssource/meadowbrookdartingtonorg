@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { rateLimitLocal } from '../../lib/booking/cache.ts';
 
 const BREVO = 'https://api.brevo.com/v3';
 
@@ -25,6 +26,17 @@ const VOLUNTEER_ATTRIBUTE = 'VOLUNTEER';
  * anything posting to this endpoint directly and never seeing the form.
  */
 const HONEYPOT_FIELD = 'website';
+
+/**
+ * Sign-ups allowed from one address per hour.
+ *
+ * A household signing up a couple of people is fine; a script working through a
+ * list of dotted Gmail addresses is not. Per Cloud Run instance rather than
+ * global (see rateLimitLocal), which is plenty for a speed bump in front of
+ * double opt-in. It also caps how many confirmation emails a bot can make us send
+ * to real Gmail users whose addresses it has borrowed.
+ */
+const SIGNUPS_PER_HOUR = 5;
 
 /**
  * Read one variable from the runtime environment.
@@ -93,7 +105,7 @@ async function withAttributeFallback(
   return send(rest);
 }
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, clientAddress }) => {
   let email: string;
   let firstName: string;
   let lastName: string;
@@ -116,6 +128,11 @@ export const POST: APIRoute = async ({ request }) => {
   if (honeypot) {
     console.warn(`Honeypot filled ("${honeypot.slice(0, 60)}"); dropping sign-up for ${email}.`);
     return json({ success: true, confirm: false }, 200);
+  }
+
+  if (clientAddress && !rateLimitLocal(`subscribe:${clientAddress}`, SIGNUPS_PER_HOUR, 60)) {
+    console.warn(`Sign-up rate limit hit for ${clientAddress}; dropping ${email}.`);
+    return json({ error: 'Too many sign-ups from here. Please try again in an hour.' }, 429);
   }
 
   const apiKey = env(process.env.BREVO_API_KEY, () => import.meta.env.BREVO_API_KEY);

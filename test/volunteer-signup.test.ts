@@ -138,6 +138,41 @@ describe('the honeypot', () => {
   });
 });
 
+describe('the per-address rate limit', () => {
+  function postFrom(ip: string, body: unknown): Promise<Response> {
+    const request = new Request('https://meadowbrookdartington.org/api/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return POST({ request, clientAddress: ip } as any) as Promise<Response>;
+  }
+
+  test('a household signing up a few people is fine', async () => {
+    stubBrevo({ [KNOWN]: UNKNOWN, 'POST /contacts/doubleOptinConfirmation': [201, {}] });
+    for (let i = 0; i < 5; i++) {
+      const res = await postFrom('203.0.113.10', { email: 'rosa@example.com' });
+      assert.equal(res.status, 200);
+    }
+  });
+
+  test('a sixth sign-up from one address in an hour is refused before Brevo hears of it', async () => {
+    stubBrevo({ [KNOWN]: UNKNOWN, 'POST /contacts/doubleOptinConfirmation': [201, {}] });
+    for (let i = 0; i < 5; i++) await postFrom('203.0.113.20', { email: 'rosa@example.com' });
+    calls = [];
+    const res = await postFrom('203.0.113.20', { email: 'rosa@example.com' });
+    assert.equal(res.status, 429);
+    assert.equal(calls.length, 0);
+  });
+
+  test('another address is unaffected', async () => {
+    stubBrevo({ [KNOWN]: UNKNOWN, 'POST /contacts/doubleOptinConfirmation': [201, {}] });
+    for (let i = 0; i < 6; i++) await postFrom('203.0.113.30', { email: 'rosa@example.com' });
+    const res = await postFrom('203.0.113.31', { email: 'rosa@example.com' });
+    assert.equal(res.status, 200);
+  });
+});
+
 describe('when Brevo has no VOLUNTEER attribute', () => {
   // Brevo rejects the whole contact if an attribute is unknown. Someone who
   // volunteered would get an error and, most likely, never come back.
