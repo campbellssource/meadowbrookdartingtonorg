@@ -79,6 +79,12 @@ describe('validation and skip logic', () => {
     assert.equal(r.answers.likelyRegular, false);
   });
 
+  test('empty child counts are 0 (the inputs start empty)', () => {
+    const r = validate(full({ children: { under5: '', age5to8: '1' } }));
+    assert.ok(r.ok);
+    assert.deepEqual(r.answers.children, { under5: 0, age5to8: 1, age9to12: 0, age13to17: 0 });
+  });
+
   test('no children drops the counts', () => {
     const r = validate(full({ hasChildren: 'No' }));
     assert.ok(r.ok);

@@ -1,8 +1,8 @@
 ---
 // The pool community survey.
 //
-// Not linked from the nav or any page, and kept out of search engines: it is
-// shared by QR code, link and word of mouth (schools, WhatsApp groups, Our
+// Not in the nav, and kept out of search engines. Linked from the pool page
+// (?src=pool-page); otherwise shared by QR code, link and word of mouth (schools, WhatsApp groups, Our
 // Dartington, a stall at Totnes Market). Add ?src=<channel> to a shared link --
 // ?src=ptfa, ?src=qr-market -- and the sheet records which channel each
 // response came from.
@@ -105,7 +105,7 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
                   {CHILD_BANDS.map(({ key, label }) => (
                     <label class="ps-count">
                       <span>{label}</span>
-                      <input type="number" inputmode="numeric" min="0" max="20" step="1" name={`children[${key}]`} value="0" />
+                      <input type="number" inputmode="numeric" min="0" max="20" step="1" name={`children[${key}]`} placeholder="0" />
                     </label>
                   ))}
                 </div>
@@ -247,6 +247,12 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
       }
       clearError(t.name);
       applyRules();
+    });
+    // Child counts: start empty (empty counts as 0), and select the whole value
+    // on focus so typing replaces it rather than appending ("1" after "1" = 11).
+    form.querySelectorAll<HTMLInputElement>('.ps-count input').forEach((i) => {
+      i.addEventListener('focus', () => i.select());
+      i.addEventListener('click', () => i.select());
     });
     form.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
