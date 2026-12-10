@@ -27,6 +27,9 @@ const sources = [
   ...walk('src/lib/gift-aid'),
   ...walk('src/pages/api/donate'),
   ...walk('src/pages/api/gift-aid'),
+  ...walk('src/lib/pool-survey'),
+  ...walk('src/pages/api/pool-survey'),
+  'src/pages/api/pool-survey.ts',
   'src/pages/api/donate.ts',
   'src/components/BookingWidget.astro',
 ];

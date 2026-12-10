@@ -30,6 +30,12 @@ describe('PR previews stay away from production data and money', () => {
     assert.doesNotMatch(preview, /GIFT_AID_SHEETS_IMPERSONATE_SA/);
   });
 
+  test('pool survey responses go to the test sheet, not the working group\'s', () => {
+    assert.match(preview, /POOL_SURVEY_SHEET_ID=1pWTMx0y_hSyfZrpl1duKt3DySO5mJSNdv6sC_6GEts8/);
+    assert.ok(!preview.includes('1ce186U-dVmCPOQqLcAkXtftIcxxg3SYzII0E9yfT9Rw'));
+    assert.match(deploy, /POOL_SURVEY_SHEET_ID=1ce186U-dVmCPOQqLcAkXtftIcxxg3SYzII0E9yfT9Rw/);
+  });
+
   test('previews cannot send email', () => {
     assert.doesNotMatch(preview, /BREVO_API_KEY/);
   });

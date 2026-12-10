@@ -23,6 +23,8 @@ name: PR preview
 #     it cannot read or write the production (default) database.
 #   - Gift Aid rows go to a test copy of the sheet, shared with
 #     site-preview-runtime and nothing else of the bookkeeper's.
+#   - Pool survey responses (/pool-survey) go to the preview database and a
+#     test copy of the responses sheet, never the working group's.
 #   - Each PR gets its own Square sandbox webhook subscription at its tag URL,
 #     created here on every deploy and deleted when the PR closes. Its signature
 #     key is a sandbox key, passed as a masked env var on that PR's revision.
@@ -124,7 +126,7 @@ jobs:
             --revision-suffix=${{ env.TAG }}-$(echo ${{ github.event.pull_request.head.sha }} | cut -c1-7)-${{ github.run_attempt }} \
             --no-traffic \
             --tag=${{ env.TAG }} \
-            --update-env-vars="^|^PUBLIC_SQUARE_ENVIRONMENT=sandbox|PUBLIC_SQUARE_APPLICATION_ID=sandbox-sq0idb-u2sbtq_SEsLGWHObEJwDgg|PUBLIC_SQUARE_LOCATION_ID=LQA9JF8KM41F2|BOOKING_PROJECT_ID=meadowbrook-booking|BOOKING_FIRESTORE_DATABASE=preview|GIFT_AID_SHEET_ID=10r2WxQTAPvy7zXNRN-9wdGQR3kGXcTAod5ba4A9E5Ng|DONATE_SQUARE_WEBHOOK_URL=${{ steps.hook.outputs.url }}|DONATE_SQUARE_WEBHOOK_SIGNATURE_KEY=${{ steps.hook.outputs.key }}" \
+            --update-env-vars="^|^PUBLIC_SQUARE_ENVIRONMENT=sandbox|PUBLIC_SQUARE_APPLICATION_ID=sandbox-sq0idb-u2sbtq_SEsLGWHObEJwDgg|PUBLIC_SQUARE_LOCATION_ID=LQA9JF8KM41F2|BOOKING_PROJECT_ID=meadowbrook-booking|BOOKING_FIRESTORE_DATABASE=preview|GIFT_AID_SHEET_ID=10r2WxQTAPvy7zXNRN-9wdGQR3kGXcTAod5ba4A9E5Ng|POOL_SURVEY_SHEET_ID=1pWTMx0y_hSyfZrpl1duKt3DySO5mJSNdv6sC_6GEts8|DONATE_SQUARE_WEBHOOK_URL=${{ steps.hook.outputs.url }}|DONATE_SQUARE_WEBHOOK_SIGNATURE_KEY=${{ steps.hook.outputs.key }}" \
             --update-secrets=SQUARE_ACCESS_TOKEN=PREVIEW_SQUARE_ACCESS_TOKEN:latest \
             --quiet
 
@@ -147,7 +149,7 @@ jobs:
           BODY="$MARKER
           **Preview:** $URL
 
-          Built from \`${SHA:0:7}\`. Donations run in the Square sandbox (test card 4111 1111 1111 1111) and record to the preview database and the TEST copy of the Gift Aid sheet. Bookings, sign-ups and emails are switched off here."
+          Built from \`${SHA:0:7}\`. Donations run in the Square sandbox (test card 4111 1111 1111 1111) and record to the preview database and the TEST copy of the Gift Aid sheet. The pool survey (/pool-survey) records to the TEST copy of its responses sheet. Bookings, sign-ups and emails are switched off here."
           ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" --paginate \
             --jq ".[] | select(.body | startswith(\"$MARKER\")) | .id" | head -1)
           if [ -n "$ID" ]; then
