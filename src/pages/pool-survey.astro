@@ -1,0 +1,471 @@
+---
+// The pool community survey.
+//
+// Not linked from the nav or any page, and kept out of search engines: it is
+// shared by QR code, link and word of mouth (schools, WhatsApp groups, Our
+// Dartington, a stall at Totnes Market). Add ?src=<channel> to a shared link --
+// ?src=ptfa, ?src=qr-market -- and the sheet records which channel each
+// response came from.
+//
+// Questions live in lib/pool-survey/questions.ts. Spec: spec/pool-survey/01-pool-survey.md
+import Layout from '../layouts/Layout.astro';
+import Choices from '../components/pool-survey/Choices.astro';
+import {
+  AGE_GROUPS, CHILD_BANDS, VISIT_FREQUENCY, FACILITIES, SWIM_PLACES, DONT_SWIM, SWIM_FREQUENCY,
+  TRAVEL_DISTANCE, WOULD_USE, HOUSEHOLD_USERS, NO_ONE, HOUSEHOLD_FREQUENCY, PURPOSES, BARRIERS,
+  NOTHING_STOPS, NAMED_POOLS, MAX_TEXT, MAX_SHORT, isClosed,
+} from '../lib/pool-survey/questions.ts';
+
+export const prerender = false;
+
+const closed = isClosed();
+const failed = Astro.url.searchParams.get('error') === '1';
+const source = (Astro.url.searchParams.get('src') ?? '').slice(0, 40);
+
+const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last bits'];
+---
+
+<Layout
+  title="Pool survey"
+  description="Help us bring Dartington's community pool back. A five-minute survey about Meadowbrook and swimming."
+  ogImage="/images/facilities/pool-og.jpg"
+  bodyClass="zone-pool ps-page"
+  noindex
+>
+  <section class="mw-zone-hero ps-hero">
+    <div class="mw-wrap">
+      <span class="mw-eyebrow">Pool survey &middot; about 5 minutes</span>
+      <h1>Help shape the pool</h1>
+      <p>Dartington&rsquo;s community pool at Meadowbrook has been closed since 2022. We&rsquo;re raising the money to rebuild it as a welcoming, accessible pool for people of all ages and abilities in Dartington, Totnes and the villages around.</p>
+    </div>
+  </section>
+
+  <section class="mw-sect ps-sect">
+    <div class="mw-wrap ps-wrap">
+      {closed ? (
+        <div class="ps-card ps-closed">
+          <h2>This survey has closed</h2>
+          <p>Thank you to everyone who took part. Your answers are helping us make the case for the pool to funders.</p>
+          <p><a href="/facilities/pool" class="mw-btn mw-btn-ink">See the latest on the pool</a></p>
+        </div>
+      ) : (
+        <>
+          <div class="ps-intro">
+            <p>We want to understand who already uses Meadowbrook, where people swim now, and who would use a new pool here, and how often. Your answers help us show funders what the pool would mean locally.</p>
+            <ul class="ps-promises">
+              <li><strong>Anonymous.</strong> We don&rsquo;t ask for your name or email.</li>
+              <li><strong>One per household is ideal</strong>, but everyone&rsquo;s welcome to answer.</li>
+              <li><a href="/facilities/pool">The latest on the pool project &rarr;</a></li>
+            </ul>
+          </div>
+
+          {failed && (
+            <p class="ps-banner" role="alert">Sorry, something went wrong, or an answer was missing. Please check your answers and try again.</p>
+          )}
+
+          <form id="pool-survey" class="ps-card ps-form" method="post" action="/api/pool-survey" novalidate>
+            <input type="hidden" name="source" value={source} />
+            <input type="hidden" name="startedAt" value="" />
+            <div class="ps-hp" aria-hidden="true">
+              <label>Leave this empty <input type="text" name="website" tabindex="-1" autocomplete="off" /></label>
+            </div>
+
+            <div class="ps-progress" aria-hidden="true">
+              <div class="ps-lane">
+                <div class="ps-lane-fill"></div>
+                <img class="ps-ring" src="/assets/illustrations/pool-icon.png" alt="" width="40" height="40" />
+              </div>
+              <ol class="ps-step-names">
+                {steps.map((s) => <li>{s}</li>)}
+              </ol>
+            </div>
+
+            <!-- 1. ABOUT YOU -->
+            <section class="ps-step" data-step="0" aria-labelledby="ps-step-0">
+              <h2 id="ps-step-0" class="ps-step-title"><span>1 of 5</span> About you</h2>
+
+              <div class="ps-q" data-question="postcode" data-required="true">
+                <label class="ps-label" for="postcode"><span class="ps-num">1</span> What&rsquo;s your postcode?</label>
+                <p class="ps-hint">We only keep the first part and the first number after the space (for example <strong>TQ9 6</strong>), never your full postcode. It&rsquo;s how we map where people come from.</p>
+                <input class="ps-input ps-postcode" id="postcode" name="postcode" type="text" autocomplete="postal-code"
+                  autocapitalize="characters" spellcheck="false" maxlength="10" placeholder="e.g. TQ9 6" />
+                <p class="ps-keep" data-postcode-keep hidden></p>
+                <p class="ps-error" data-error-for="postcode" role="alert" hidden></p>
+              </div>
+
+              <Choices number={2} name="ageGroup" legend="Which age group are you in?" options={AGE_GROUPS} required columns={2}>
+                <p class="ps-note" data-show="under18">If you&rsquo;re under 13, please ask a parent or carer to help you fill this in.</p>
+              </Choices>
+
+              <Choices number={3} name="hasChildren" legend="Are there children under 18 in your household?" options={['Yes', 'No']} required />
+
+              <div class="ps-q ps-sub" data-show="children">
+                <p class="ps-label">How many in each age group?</p>
+                <div class="ps-counts">
+                  {CHILD_BANDS.map(({ key, label }) => (
+                    <label class="ps-count">
+                      <span>{label}</span>
+                      <input type="number" inputmode="numeric" min="0" max="20" step="1" name={`children[${key}]`} value="0" />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            <!-- 2. MEADOWBROOK -->
+            <section class="ps-step" data-step="1" aria-labelledby="ps-step-1">
+              <h2 id="ps-step-1" class="ps-step-title"><span>2 of 5</span> Meadowbrook today</h2>
+
+              <Choices number={4} name="visitsMeadowbrook" legend="Do you visit Meadowbrook now?" options={['Yes', 'No']} required />
+
+              <div data-show="visits">
+                <Choices number={5} name="visitFrequency" legend="How often do you visit?" options={VISIT_FREQUENCY} required />
+                <Choices number={6} name="facilities" legend="What do you use or go to there?" options={FACILITIES} multiple>
+                  <input class="ps-input ps-other" name="facilitiesOther" type="text" maxlength={MAX_SHORT} placeholder="Something else? Tell us here" aria-label="Something else you use at Meadowbrook" />
+                </Choices>
+              </div>
+            </section>
+
+            <!-- 3. SWIMMING NOW -->
+            <section class="ps-step" data-step="2" aria-labelledby="ps-step-2">
+              <h2 id="ps-step-2" class="ps-step-title"><span>3 of 5</span> Swimming now</h2>
+
+              <Choices number={7} name="swimPlaces" legend="Where do you swim at the moment?" options={SWIM_PLACES} multiple required exclusive={[DONT_SWIM]}>
+                <input class="ps-input ps-other" data-show="poolNames" name="poolNames" type="text" maxlength={MAX_SHORT} placeholder="Which pool or lido?" aria-label="Which pool or lido do you use?" />
+                <input class="ps-input ps-other" name="swimPlacesOther" type="text" maxlength={MAX_SHORT} placeholder="Somewhere else? Tell us here" aria-label="Somewhere else you swim" />
+              </Choices>
+
+              <div data-show="swims">
+                <Choices number={8} name="swimFrequency" legend="How often do you swim?" options={SWIM_FREQUENCY} required />
+                <Choices number={9} name="travelDistance" legend="Roughly how far do you travel to swim?" options={TRAVEL_DISTANCE} required />
+              </div>
+            </section>
+
+            <!-- 4. A NEW POOL -->
+            <section class="ps-step" data-step="3" aria-labelledby="ps-step-3">
+              <h2 id="ps-step-3" class="ps-step-title"><span>4 of 5</span> A new pool at Meadowbrook</h2>
+
+              <Choices number={10} name="wouldUse" legend="If a new pool opened at Meadowbrook, would you use it?" options={WOULD_USE} required columns={1} />
+
+              <Choices number={11} name="household" legend="Who in your household would use it?" options={HOUSEHOLD_USERS} multiple required exclusive={[NO_ONE]} hint="Including you." />
+
+              <div data-show="householdUses">
+                <Choices number={12} name="householdFrequency" legend="How often do you think your household would use it?" options={HOUSEHOLD_FREQUENCY} required hint="All of you together: if one of you would go twice a week and another once a week, that's more than twice a week." />
+                <Choices number={13} name="purposes" legend="What would you use it for?" options={PURPOSES} multiple>
+                  <input class="ps-input ps-other" name="purposesOther" type="text" maxlength={MAX_SHORT} placeholder="Something else? Tell us here" aria-label="Something else you would use the pool for" />
+                </Choices>
+              </div>
+            </section>
+
+            <!-- 5. LAST BITS -->
+            <section class="ps-step" data-step="4" aria-labelledby="ps-step-4">
+              <h2 id="ps-step-4" class="ps-step-title"><span>5 of 5</span> Last bits</h2>
+
+              <Choices number={14} name="barriers" legend="What might stop you or your household using it?" options={BARRIERS} multiple exclusive={[NOTHING_STOPS]}>
+                <input class="ps-input ps-other" name="barriersOther" type="text" maxlength={MAX_SHORT} placeholder="Something else? Tell us here" aria-label="Something else that might stop you" />
+              </Choices>
+
+              <div class="ps-q">
+                <label class="ps-label" for="comments"><span class="ps-num">15</span> Anything else you&rsquo;d like us to know about Meadowbrook or a new pool? <span class="ps-optional">(optional)</span></label>
+                <p class="ps-hint">Please don&rsquo;t include names or contact details. If you&rsquo;d like to help, there are ways to get involved on the next page.</p>
+                <textarea class="ps-input" id="comments" name="comments" rows="5" maxlength={MAX_TEXT}></textarea>
+              </div>
+
+              <p class="ps-small">Your answers are stored securely and used only for this research and our funding applications. See our <a href="/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>
+            </section>
+
+            <div class="ps-nav">
+              <button type="button" class="mw-btn mw-btn-secondary ps-back" data-back hidden>Back</button>
+              <button type="button" class="mw-btn mw-btn-ink ps-next" data-next hidden>Next</button>
+              <button type="submit" class="mw-btn mw-btn-ink ps-submit" data-submit>Send my answers</button>
+            </div>
+            <p class="ps-error ps-submit-error" data-error-for="_form" role="alert" hidden></p>
+          </form>
+        </>
+      )}
+    </div>
+  </section>
+</Layout>
+
+<script>
+  // Progressive enhancement. Without JavaScript the form shows every question
+  // and posts normally; with it, it becomes five short steps with the skip logic
+  // applied as you go. The server re-applies the skip logic either way.
+
+  const form = document.getElementById('pool-survey') as HTMLFormElement | null;
+  if (form) {
+    form.classList.add('ps-js');
+    const steps = [...form.querySelectorAll<HTMLElement>('.ps-step')];
+    const back = form.querySelector<HTMLButtonElement>('[data-back]')!;
+    const next = form.querySelector<HTMLButtonElement>('[data-next]')!;
+    const submit = form.querySelector<HTMLButtonElement>('[data-submit]')!;
+    const fill = form.querySelector<HTMLElement>('.ps-lane-fill')!;
+    const ring = form.querySelector<HTMLElement>('.ps-ring')!;
+    const names = [...form.querySelectorAll<HTMLElement>('.ps-step-names li')];
+    (form.elements.namedItem('startedAt') as HTMLInputElement).value = String(Date.now());
+
+    const val = (name: string) => (form.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? '');
+    const ticked = (name: string) => [...form.querySelectorAll<HTMLInputElement>(`input[name="${name}"]:checked`)].map((i) => i.value);
+
+    const DONT_SWIM = "I don't currently swim";
+    const NAMED = ['Local indoor swimming pool', 'Outdoor swimming pool or lido'];
+    const NO_ONE = 'No one in my household';
+
+    // Which conditional blocks are showing, from the answers so far.
+    function rules(): Record<string, boolean> {
+      const places = ticked('swimPlaces');
+      const other = (form!.elements.namedItem('swimPlacesOther') as HTMLInputElement).value.trim();
+      const household = ticked('household');
+      return {
+        under18: val('ageGroup') === 'Under 18',
+        children: val('hasChildren') === 'Yes',
+        visits: val('visitsMeadowbrook') === 'Yes',
+        poolNames: places.some((p) => NAMED.includes(p)),
+        swims: (places.length > 0 && !places.includes(DONT_SWIM)) || (places.length === 0 && other !== ''),
+        householdUses: household.length > 0 && !household.includes(NO_ONE),
+      };
+    }
+
+    function applyRules() {
+      const r = rules();
+      form!.querySelectorAll<HTMLElement>('[data-show]').forEach((el) => {
+        const on = r[el.dataset.show!];
+        el.hidden = !on;
+        // Hidden answers are not sent, so a changed mind leaves nothing behind.
+        el.querySelectorAll<HTMLInputElement>('input, textarea, select').forEach((i) => { i.disabled = !on; });
+        if (el.matches('input, textarea')) (el as HTMLInputElement).disabled = !on;
+      });
+    }
+
+    // "I don't swim", "No one", "Nothing": ticking one clears the rest, and vice versa.
+    form.addEventListener('change', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.type === 'checkbox' && t.checked) {
+        const group = [...form.querySelectorAll<HTMLInputElement>(`input[type=checkbox][name="${t.name}"]`)];
+        if (t.dataset.exclusive) group.forEach((i) => { if (i !== t) i.checked = false; });
+        else group.forEach((i) => { if (i.dataset.exclusive) i.checked = false; });
+      }
+      clearError(t.name);
+      applyRules();
+    });
+    form.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.name === 'swimPlacesOther') applyRules();
+      if (t.name === 'postcode') { clearError('postcode'); showKeep(); }
+    });
+
+    // Postcode: show exactly what will be kept, and send only that.
+    const pc = form.elements.namedItem('postcode') as HTMLInputElement;
+    const keep = form.querySelector<HTMLElement>('[data-postcode-keep]')!;
+    function sector(raw: string): string | null {
+      const s = raw.toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim().replace(/\s+/g, ' ');
+      const out = '([A-Z]{1,2}[0-9][A-Z0-9]?)';
+      const m = new RegExp(`^${out} ([0-9])(?:[A-Z]{0,2})$`).exec(s)
+        ?? new RegExp(`^${out}([0-9])(?:[A-Z]{2})?$`).exec(s.replace(/ /g, ''));
+      return m ? `${m[1]} ${m[2]}` : null;
+    }
+    function showKeep() {
+      const s = sector(pc.value);
+      keep.hidden = !s;
+      if (s) keep.textContent = `We'll keep: ${s}`;
+    }
+
+    // ---- Errors ----
+    function setError(name: string, message: string) {
+      const el = form!.querySelector<HTMLElement>(`[data-error-for="${name}"]`);
+      if (!el) return;
+      el.textContent = message;
+      el.hidden = false;
+      el.closest('.ps-q')?.classList.add('ps-invalid');
+    }
+    function clearError(name: string) {
+      const el = form!.querySelector<HTMLElement>(`[data-error-for="${name}"]`);
+      if (!el) return;
+      el.hidden = true;
+      el.closest('.ps-q')?.classList.remove('ps-invalid');
+    }
+
+    const MESSAGES: Record<string, string> = {
+      postcode: 'Please enter the first part of your postcode and the first number after the space, like TQ9 6.',
+      swimPlaces: "Please tick where you swim now, or that you don't.",
+    };
+
+    function checkStep(i: number): boolean {
+      let first: HTMLElement | null = null;
+      steps[i].querySelectorAll<HTMLElement>('.ps-q[data-required]').forEach((q) => {
+        if (q.closest('[data-show][hidden]')) return; // skipped by the logic
+        const name = q.dataset.question!;
+        let ok: boolean;
+        if (name === 'postcode') ok = sector(pc.value) !== null;
+        else if (name === 'swimPlaces') ok = ticked(name).length > 0 || (form!.elements.namedItem('swimPlacesOther') as HTMLInputElement).value.trim() !== '';
+        else ok = ticked(name).length > 0;
+        if (ok) clearError(name);
+        else { setError(name, MESSAGES[name] ?? 'Please answer this one.'); first ??= q; }
+      });
+      if (first) (first as HTMLElement).scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return !first;
+    }
+
+    // ---- Steps ----
+    let current = 0;
+    function show(i: number, scroll = true) {
+      current = i;
+      steps.forEach((s, n) => { s.hidden = n !== i; });
+      back.hidden = i === 0;
+      next.hidden = i === steps.length - 1;
+      submit.hidden = i !== steps.length - 1;
+      const pct = (i / (steps.length - 1)) * 100;
+      fill.style.width = `${pct}%`;
+      ring.style.left = `${pct}%`;
+      names.forEach((n, k) => n.classList.toggle('on', k <= i));
+      if (scroll) form!.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    next.addEventListener('click', () => { if (checkStep(current)) show(current + 1); });
+    back.addEventListener('click', () => show(current - 1));
+
+    // ---- Submit ----
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      for (let i = 0; i < steps.length; i += 1) {
+        if (!checkStep(i)) { show(i, false); return; }
+      }
+      const fd = new FormData(form);
+      const body: Record<string, unknown> = { children: {} };
+      for (const [k, v] of fd.entries()) {
+        const child = /^children\[(\w+)\]$/.exec(k);
+        if (child) (body.children as Record<string, string>)[child[1]] = String(v);
+        else if (['facilities', 'swimPlaces', 'household', 'purposes', 'barriers'].includes(k)) body[k] = [...((body[k] as string[]) ?? []), String(v)];
+        else body[k] = String(v);
+      }
+      body.postcode = sector(pc.value); // never send the full postcode
+      submit.disabled = true;
+      submit.textContent = 'Sending…';
+      clearError('_form');
+      try {
+        const res = await fetch('/api/pool-survey', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          window.location.href = '/pool-survey/thank-you';
+          return;
+        }
+        if (data.errors) {
+          Object.entries(data.errors as Record<string, string>).forEach(([k, m]) => setError(k, m));
+          const firstBad = steps.findIndex((s) => s.querySelector('.ps-invalid'));
+          if (firstBad >= 0) show(firstBad);
+        } else {
+          setError('_form', data.error ?? 'Sorry, something went wrong. Please try again.');
+        }
+      } catch {
+        setError('_form', 'Could not reach the server. Please check your connection and try again.');
+      }
+      submit.disabled = false;
+      submit.textContent = 'Send my answers';
+    });
+
+    applyRules();
+    show(0, false);
+  }
+</script>
+
+<style is:global>
+  .ps-page main { background: var(--bg); }
+  .ps-hero { padding-bottom: var(--space-7); }
+  .ps-hero h1 { max-width: 16ch; }
+  .ps-sect { padding-top: var(--space-6); }
+  .ps-wrap { max-width: 760px; }
+
+  .ps-intro { font-size: 1.05rem; line-height: 1.6; margin-bottom: var(--space-6); }
+  .ps-intro p { max-width: 60ch; }
+  .ps-promises { list-style: none; padding: 0; margin: var(--space-4) 0 0; display: grid; gap: var(--space-2); }
+  .ps-promises li { padding-left: 1.6rem; position: relative; }
+  .ps-promises li::before { content: "\2713"; position: absolute; left: 0; font-weight: 700; }
+  .ps-promises a { color: #000; text-decoration: underline; text-underline-offset: 0.2em; }
+
+  .ps-banner { background: var(--bone); border-left: 6px solid var(--ember); padding: var(--space-4); border-radius: var(--r-md); margin-bottom: var(--space-5); }
+
+  .ps-card { background: var(--bone); color: var(--ink); border-radius: var(--r-xl); padding: clamp(1.25rem, 4vw, 2.75rem); box-shadow: 0 18px 40px -24px rgba(0, 40, 60, 0.55); }
+  .ps-closed h2 { font-family: var(--font-display); font-weight: 300; text-transform: uppercase; letter-spacing: 0.1em; }
+
+  /* Honeypot: off-screen, not display:none (some bots skip hidden fields). */
+  .ps-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+
+  /* Progress: a lane rope with the life ring swimming along it. */
+  .ps-progress { display: none; margin-bottom: var(--space-6); }
+  .ps-js .ps-progress { display: block; }
+  .ps-lane { position: relative; height: 10px; border-radius: 99px; margin: 18px 20px 0;
+    background: repeating-linear-gradient(90deg, #d9f1f8 0 14px, #b3e4f1 14px 28px); }
+  .ps-lane-fill { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 99px;
+    background: repeating-linear-gradient(90deg, #20B9DB 0 14px, #000 14px 28px); transition: width 0.5s ease; }
+  .ps-ring { position: absolute; top: 50%; left: 0; width: 40px; height: 40px; transform: translate(-50%, -50%);
+    transition: left 0.5s ease; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.25)); }
+  .ps-step-names { list-style: none; display: flex; justify-content: space-between; padding: 0; margin: 26px 0 0;
+    font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 600; color: var(--ink-mute); }
+  .ps-step-names li.on { color: #000; }
+  @media (max-width: 560px) { .ps-step-names { display: none; } }
+
+  .ps-step + .ps-step { margin-top: var(--space-7); }
+  .ps-js .ps-step + .ps-step { margin-top: 0; }
+  .ps-step-title { font-family: var(--font-display); font-weight: 300; text-transform: uppercase; letter-spacing: 0.12em;
+    font-size: clamp(1.4rem, 3.5vw, 2rem); margin: 0 0 var(--space-6); line-height: 1.15; }
+  .ps-step-title span { display: block; font-family: var(--font-body); font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: #1098B7; margin-bottom: 6px; }
+
+  .ps-q { border: 0; padding: 0; margin: 0 0 var(--space-7); min-width: 0; }
+  .ps-q legend, .ps-label { display: flex; gap: 12px; align-items: baseline; font-weight: 700; font-size: 1.1rem; line-height: 1.35; margin-bottom: var(--space-3); padding: 0; }
+  .ps-num { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+    background: #20B9DB; color: #000; font-size: 13px; font-weight: 700; transform: translateY(-2px); }
+  .ps-optional { font-weight: 400; color: var(--ink-mute); font-size: 0.95rem; }
+  .ps-hint { color: var(--ink-soft); font-size: 0.92rem; margin: -4px 0 var(--space-3) 40px; line-height: 1.5; }
+  .ps-sub { margin-left: 40px; margin-top: calc(-1 * var(--space-5)); }
+  .ps-note { margin: var(--space-3) 0 0 40px; padding: var(--space-3) var(--space-4); background: #e7f7fb; border-radius: var(--r-md); font-size: 0.95rem; }
+
+  .ps-chips { display: grid; gap: 8px; margin-left: 40px; }
+  .ps-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 560px) {
+    .ps-cols-2 { grid-template-columns: 1fr; }
+    .ps-chips, .ps-hint, .ps-sub, .ps-note, .ps-q .ps-input, .ps-keep, .ps-error { margin-left: 0 !important; }
+  }
+  .ps-chip { position: relative; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 12px 16px;
+    border-radius: var(--r-md); background: #eef8fb; border: 2px solid transparent; cursor: pointer;
+    font-size: 0.98rem; line-height: 1.3; transition: background 0.15s, border-color 0.15s, transform 0.1s; }
+  .ps-chip:hover { border-color: #20B9DB; }
+  .ps-chip:active { transform: scale(0.99); }
+  .ps-chip input { position: absolute; opacity: 0; pointer-events: none; }
+  .ps-chip span::before { content: ""; display: inline-block; vertical-align: -4px; width: 20px; height: 20px; margin-right: 12px;
+    border: 2px solid #000; background: #fff; border-radius: 50%; box-sizing: border-box; transition: all 0.15s; }
+  .ps-q[data-type="checkbox"] .ps-chip span::before { border-radius: 5px; }
+  .ps-chip:has(input:checked) { background: #000; color: #fff; }
+  .ps-chip:has(input:checked) span::before { border-color: #20B9DB; background: #20B9DB;
+    box-shadow: inset 0 0 0 3px #000; }
+  .ps-q[data-type="checkbox"] .ps-chip:has(input:checked) span::before { box-shadow: none;
+    background: #20B9DB url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>") center/14px no-repeat; }
+  .ps-chip:has(input:focus-visible) { outline: 3px solid #1098B7; outline-offset: 2px; }
+
+  .ps-input { display: block; width: 100%; padding: 14px 16px; border-radius: var(--r-md); border: 2px solid #cfe9f1;
+    background: #fff; font: inherit; font-size: 16px; color: var(--ink); transition: border-color 0.15s; }
+  .ps-input:focus { outline: none; border-color: #20B9DB; }
+  .ps-q > .ps-input, .ps-q .ps-other { margin-left: 40px; width: calc(100% - 40px); }
+  .ps-other { margin-top: 8px; }
+  .ps-postcode { max-width: 220px; text-transform: uppercase; font-size: 1.15rem; letter-spacing: 0.06em; }
+  .ps-keep { margin: 8px 0 0 40px; font-weight: 700; color: #1098B7; }
+
+  .ps-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 560px) { .ps-counts { grid-template-columns: repeat(2, 1fr); } }
+  .ps-count { display: grid; gap: 6px; font-size: 0.9rem; font-weight: 600; }
+  .ps-count input { padding: 12px; border-radius: var(--r-md); border: 2px solid #cfe9f1; font: inherit; font-size: 1.1rem; text-align: center; }
+
+  .ps-error { color: var(--ember); font-weight: 600; margin: 8px 0 0 40px; font-size: 0.95rem; }
+  .ps-invalid .ps-chip { background: #fbeee9; }
+  .ps-invalid .ps-input { border-color: var(--ember); }
+
+  .ps-small { font-size: 0.85rem; color: var(--ink-soft); }
+  .ps-small a { color: inherit; text-decoration: underline; }
+
+  .ps-nav { display: flex; justify-content: space-between; gap: var(--space-3); border-top: 1px solid #e3eef1; padding-top: var(--space-5); }
+  .ps-nav .ps-next, .ps-nav .ps-submit { margin-left: auto; }
+  .ps-nav [hidden] { display: none; }
+  .ps-submit-error { margin-left: 0; text-align: right; }
+
+  .ps-form [hidden], .ps-step[hidden] { display: none !important; }
+</style>

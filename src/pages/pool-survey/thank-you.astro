@@ -1,0 +1,105 @@
+---
+// After the pool survey. Points people at the next useful thing: sharing the
+// survey (the reach is the point), then the usual ways to get involved.
+import Layout from '../../layouts/Layout.astro';
+import SocialLinks from '../../components/SocialLinks.astro';
+---
+
+<Layout title="Thank you" description="Thanks for taking the pool survey." bodyClass="zone-pool ps-page" noindex>
+  <section class="mw-zone-hero ps-hero">
+    <div class="mw-wrap">
+      <span class="mw-eyebrow">Pool survey</span>
+      <h1>Thank you</h1>
+      <p>Your answers are in. They help us map who Meadowbrook already reaches and who a new pool would bring, which is exactly what funders want to see.</p>
+    </div>
+  </section>
+
+  <section class="mw-sect ps-sect">
+    <div class="mw-wrap ps-wrap">
+      <div class="ps-card ps-share">
+        <div>
+          <span class="mw-eyebrow">One more thing</span>
+          <h2>Pass it on</h2>
+          <p>The more households answer, the stronger the case. Send it to your family, friends and group chats, and anyone else who swims or would like to.</p>
+        </div>
+        <div class="ps-share-actions">
+          <button type="button" class="mw-btn mw-btn-ink" data-share>Share the survey</button>
+          <span class="ps-copied" data-copied role="status" hidden>Link copied</span>
+        </div>
+      </div>
+
+      <h2 class="ps-more-title">Want to do more?</h2>
+      <div class="ps-ctas">
+        <a class="ps-cta" href="/donate?campaign=pool">
+          <strong>Donate to the pool</strong>
+          <span>Every pound goes towards bringing the pool back.</span>
+        </a>
+        <a class="ps-cta" href="/contact">
+          <strong>Get involved</strong>
+          <span>The pool group meets weekly, in person and on Zoom. New faces are always welcome.</span>
+        </a>
+        <a class="ps-cta" href="/calendar">
+          <strong>Come to a DRA social</strong>
+          <span>The last Thursday of every month at Meadowbrook. Meet the people behind it.</span>
+        </a>
+        <a class="ps-cta" href="/subscribe-to-updates">
+          <strong>Get updates</strong>
+          <span>News about the pool and Meadowbrook, now and then, by email.</span>
+        </a>
+      </div>
+
+      <div class="ps-follow">
+        <span>Follow Meadowbrook</span>
+        <SocialLinks />
+      </div>
+
+      <a href="/facilities/pool" class="mw-back">The latest on the pool project</a>
+    </div>
+  </section>
+</Layout>
+
+<script>
+  const btn = document.querySelector<HTMLButtonElement>('[data-share]');
+  const copied = document.querySelector<HTMLElement>('[data-copied]');
+  const url = `${location.origin}/pool-survey?src=share`;
+  btn?.addEventListener('click', async () => {
+    const data = { title: 'Dartington pool survey', text: 'Help bring back Dartington\'s community pool. A five-minute survey:', url };
+    if (navigator.share) {
+      try { await navigator.share(data); return; } catch { /* cancelled: fall through to copy */ }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      if (copied) { copied.hidden = false; setTimeout(() => { copied.hidden = true; }, 3000); }
+    } catch {
+      window.prompt('Copy this link:', url);
+    }
+  });
+</script>
+
+<style is:global>
+  .ps-page main { background: var(--bg); }
+  .ps-hero { padding-bottom: var(--space-7); }
+  .ps-sect { padding-top: var(--space-6); }
+  .ps-wrap { max-width: 760px; }
+  .ps-card { background: var(--bone); color: var(--ink); border-radius: var(--r-xl); padding: clamp(1.25rem, 4vw, 2.5rem); box-shadow: 0 18px 40px -24px rgba(0, 40, 60, 0.55); }
+  .ps-share { display: grid; grid-template-columns: 1fr auto; gap: var(--space-5); align-items: center; }
+  .ps-share h2, .ps-more-title { font-family: var(--font-display); font-weight: 300; text-transform: uppercase; letter-spacing: 0.12em; font-size: clamp(1.4rem, 3.5vw, 2rem); margin: 8px 0 12px; }
+  .ps-share .mw-eyebrow { color: #1098B7; }
+  .ps-share p { margin: 0; max-width: 46ch; line-height: 1.6; }
+  .ps-share-actions { display: grid; gap: 8px; justify-items: center; }
+  .ps-copied { font-weight: 700; font-size: 0.9rem; color: #1098B7; }
+  @media (max-width: 600px) { .ps-share { grid-template-columns: 1fr; } .ps-share-actions { justify-items: start; } }
+
+  .ps-more-title { margin: var(--space-8) 0 var(--space-5); }
+  .ps-ctas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (max-width: 600px) { .ps-ctas { grid-template-columns: 1fr; } }
+  .ps-cta { display: grid; gap: 6px; padding: var(--space-5); border-radius: var(--r-lg); background: rgba(255,255,255,0.88); color: var(--ink); text-decoration: none; border: 2px solid transparent; transition: border-color 0.15s, transform 0.15s; }
+  .ps-cta:hover { border-color: #000; transform: translateY(-2px); text-decoration: none; }
+  .ps-cta strong { font-size: 1.1rem; }
+  .ps-cta strong::after { content: " \2192"; }
+  .ps-cta span { color: var(--ink-soft); font-size: 0.95rem; line-height: 1.5; }
+
+  .ps-follow { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-6); font-weight: 600; }
+  .ps-page .mw-back { color: #000; }
+  .ps-follow .mw-socials a { color: #000; }
+</style>
