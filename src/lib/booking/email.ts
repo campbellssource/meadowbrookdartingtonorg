@@ -338,11 +338,11 @@ export function ownerNotificationEmail(b: BookingSummary, action: 'New' | 'Amend
 }
 
 /** Failures go to it@, ungated, and never carry card data. */
-export function alertEmail(subject: string, lines: string[]): Email {
+export function alertEmail(subject: string, lines: string[], tag = 'Booking'): Email {
   const text = lines.join('\n');
   return {
     to: ALERT_EMAIL,
-    subject: `[Booking]${subject}`,
+    subject: `[${tag}]${subject}`,
     html: wrap(subject, `<pre style="font-family:ui-monospace,monospace;font-size:13px;white-space:pre-wrap;margin:0;">${esc(text)}</pre>`),
     text,
   };

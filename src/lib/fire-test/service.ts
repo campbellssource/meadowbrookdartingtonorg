@@ -6,6 +6,9 @@
 import { randomUUID } from 'node:crypto';
 import type { Email } from '../booking/email.ts';
 import { alertEmail } from '../booking/email.ts';
+
+/** Subject tag on it@ alerts, so they are not filed as booking problems. */
+const TAG = 'Fire alarm';
 import type { Identity, Tester } from './auth.ts';
 import { activeTester, issueLink } from './auth.ts';
 import type { CallPoint, FireTest } from './log.ts';
@@ -45,7 +48,7 @@ export async function submitTest(
     await safeSend(deps, alertEmail(' Fire alarm test NOT saved', [
       'A fire alarm test could not be saved to Firestore. The tester was asked to try again.',
       '', `Error: ${err instanceof Error ? err.message : String(err)}`,
-    ]));
+    ], TAG));
     return { ok: false, status: 500, error: 'We could not save your test. Please try again in a minute, or email healthandsafety@meadowbrookdartington.org.' };
   }
 
@@ -62,7 +65,7 @@ export async function submitTest(
       'A fire alarm test was saved to Firestore but could not be written to the sheet.',
       'The daily job will retry. If this repeats, check the service account still has access to the H&S drive.',
       '', `Test ID: ${test.id}`, `Error: ${message}`,
-    ]));
+    ], TAG));
   }
 
   let emailedHs = false;
@@ -75,7 +78,7 @@ export async function submitTest(
       await safeSend(deps, alertEmail(' Fire alarm fault email FAILED', [
         `The H&S fault email for test ${test.id} could not be sent. Please forward this to ${settings.alertEmail}.`,
         '', ...rowFor(test).map((c, i) => `${i + 1}. ${c}`),
-      ]));
+      ], TAG));
     }
   }
   return { ok: true, test, emailedHs };
@@ -113,7 +116,7 @@ export async function requestLink(deps: LinkDeps, email: string, origin: string)
     await safeSend(deps, alertEmail(' Fire alarm test sign-in link FAILED', [
       `A sign-in link for ${t.email} could not be emailed. They cannot record a test until this is fixed.`,
       '', `Error: ${err instanceof Error ? err.message : String(err)}`,
-    ]));
+    ], TAG));
     throw err;
   }
   return 'sent';
@@ -155,7 +158,7 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
     await safeSend(deps, alertEmail(' Fire alarm tests still not in the sheet', [
       `${syncFailed} fire alarm test(s) are in Firestore but could not be written to the sheet.`,
       'Check the fire-test service account is still a member of the H&S shared drive.',
-    ]));
+    ], TAG));
   }
 
   const now = deps.now();
@@ -171,7 +174,7 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
       'The daily fire alarm job could not read the Settings tab, so the overdue check used the defaults',
       `(${DEFAULT_OVERDUE_DAYS} days, ${DEFAULT_ALERT_EMAIL}). Check the service account can still open the sheet.`,
       '', `Error: ${err instanceof Error ? err.message : String(err)}`,
-    ]));
+    ], TAG));
   }
   const last = await deps.lastTest();
   const state = await deps.overdueState(now);
@@ -189,7 +192,7 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
       console.error('fire-test: overdue email failed', err);
       await safeSend(deps, alertEmail(' Fire alarm overdue email FAILED', [
         `No fire alarm test for ${decision.daysSince} days, and the reminder to ${settings.alertEmail} could not be sent.`,
-      ]));
+      ], TAG));
     }
   }
   return { synced, syncFailed, overdue: { sent, daysSince: decision.daysSince } };
