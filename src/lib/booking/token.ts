@@ -8,8 +8,9 @@
 // control, and a JWT brings a dependency plus the algorithm-confusion footgun
 // (`alg: none`, HS/RS confusion) for no benefit at this size.
 
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { env } from './env.ts';
+import { signValue, verifyValue } from './signed.ts';
 
 export interface TokenPayload {
   /** Token id. Logged instead of the token, and the key for revocation. */
@@ -24,14 +25,8 @@ export type VerifyResult =
   | { ok: true; payload: TokenPayload }
   | { ok: false; reason: 'malformed' | 'bad-signature' | 'expired' | 'not-configured' };
 
-const b64url = (buf: Buffer): string => buf.toString('base64url');
-
 function secret(): string | null {
   return env('BOOKING_MAGIC_LINK_SECRET') ?? null;
-}
-
-function sign(body: string, key: string): string {
-  return b64url(createHmac('sha256', key).update(body).digest());
 }
 
 /** Tokens last until 30 days past the booking's end: "it was in that email somewhere". */
@@ -45,8 +40,7 @@ export function issue(ref: string, email: string, bookingEnd: Date): { token: st
   const payload: TokenPayload = {
     jti: randomUUID(), ref, email: email.toLowerCase(), exp: expiryFor(bookingEnd),
   };
-  const body = b64url(Buffer.from(JSON.stringify(payload), 'utf8'));
-  return { token: `${body}.${sign(body, key)}`, jti: payload.jti };
+  return { token: signValue(key, payload), jti: payload.jti };
 }
 
 /**
@@ -57,24 +51,9 @@ export function verify(token: string, now = new Date()): VerifyResult {
   const key = secret();
   if (!key) return { ok: false, reason: 'not-configured' };
 
-  const dot = token.indexOf('.');
-  if (dot <= 0 || dot === token.length - 1) return { ok: false, reason: 'malformed' };
-  const body = token.slice(0, dot);
-  const provided = token.slice(dot + 1);
-
-  const expected = sign(body, key);
-  // Constant-time, and length-checked first because timingSafeEqual throws on a
-  // length mismatch -- which would itself be a timing signal.
-  const a = Buffer.from(provided);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return { ok: false, reason: 'bad-signature' };
-
-  let payload: TokenPayload;
-  try {
-    payload = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-  } catch {
-    return { ok: false, reason: 'malformed' };
-  }
+  const v = verifyValue<TokenPayload>(key, token);
+  if (!v.ok) return { ok: false, reason: v.reason };
+  const payload = v.payload;
   if (!payload?.jti || !payload?.ref || !payload?.email || !payload?.exp) {
     return { ok: false, reason: 'malformed' };
   }

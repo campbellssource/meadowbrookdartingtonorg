@@ -78,6 +78,57 @@ export default config({
       },
     }),
 
+    fireAlarmTest: singleton({
+      label: 'Fire alarm test page',
+      path: 'src/content/fire-alarm-test',
+      format: { data: 'yaml' },
+      schema: {
+        intro: fields.text({
+          label: 'Signed-out intro',
+          multiline: true,
+          description: 'One line on what this page is. Shown before sign-in, so nothing sensitive.',
+        }),
+        testDay: fields.text({ label: 'Test day', defaultValue: 'Fridays' }),
+        videoUrl: fields.text({
+          label: 'Video URL',
+          description: 'A YouTube embed URL (https://www.youtube-nocookie.com/embed/…) or a file under /public. '
+            + 'Shown only when signed in. Must not show the panel code.',
+        }),
+        beforeYouStart: fields.text({ label: 'Before you start', multiline: true }),
+        steps: fields.array(
+          fields.object({
+            title: fields.text({ label: 'Step title' }),
+            body: fields.text({
+              label: 'Step text',
+              multiline: true,
+              description: 'Write {code} where the panel code goes. It is filled in from the sheet at '
+                + 'view time. NEVER type the real code here: this file is public on GitHub. '
+                + 'Wrap words in **double asterisks** for bold.',
+            }),
+          }),
+          { label: 'Steps', itemLabel: (p) => p.fields.title.value || 'Step' },
+        ),
+        passCriteria: fields.text({ label: 'The test has passed if…', multiline: true }),
+        ifProblem: fields.text({ label: 'If something went wrong', multiline: true }),
+        callPoints: fields.array(
+          fields.object({
+            no: fields.text({ label: 'Number (as on the call point)' }),
+            location: fields.text({ label: 'Location' }),
+            area: fields.select({
+              label: 'Area',
+              options: [{ label: 'DRA', value: 'DRA' }, { label: 'Pizza Logica', value: 'Pizza Logica' }],
+              defaultValue: 'DRA',
+            }),
+          }),
+          {
+            label: 'Call points',
+            description: 'In the order the form lists them. Tested in rotation: the one tested longest ago is shown as next due.',
+            itemLabel: (p) => `${p.fields.no.value} – ${p.fields.location.value}`,
+          },
+        ),
+      },
+    }),
+
     projectsPage: singleton({
       label: 'Projects & Ideas page',
       path: 'src/content/projects-page',

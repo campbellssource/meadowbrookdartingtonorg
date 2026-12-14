@@ -1,0 +1,168 @@
+// What happens when a test is submitted, a link is asked for, or the daily job
+// runs. Each takes its side effects as `deps`, so the rules (Firestore first,
+// sheet failure is not a tester's problem, no enumeration) are tested without
+// Google or Brevo. The API routes pass the real ones.
+
+import { randomUUID } from 'node:crypto';
+import type { Email } from '../booking/email.ts';
+import { alertEmail } from '../booking/email.ts';
+import type { Identity, Tester } from './auth.ts';
+import { activeTester, issueLink } from './auth.ts';
+import type { CallPoint, FireTest } from './log.ts';
+import { overdueDecision, rowFor, validateForm } from './log.ts';
+import type { FireSettings } from './sheet.ts';
+import { faultEmail, linkEmail, overdueEmail } from './email.ts';
+
+export interface SubmitDeps {
+  saveTest(t: FireTest): Promise<void>;
+  appendResponse(id: string, row: string[]): Promise<unknown>;
+  markSheet(id: string, ok: boolean, error?: string | null): Promise<void>;
+  send(e: Email): Promise<void>;
+  now(): Date;
+}
+
+export type SubmitResult =
+  | { ok: true; test: FireTest; emailedHs: boolean }
+  | { ok: false; status: 400 | 500; errors?: Record<string, string>; error?: string };
+
+export async function submitTest(
+  deps: SubmitDeps, who: Identity, body: Record<string, unknown>,
+  callPoints: CallPoint[], settings: Pick<FireSettings, 'alertEmail'>,
+): Promise<SubmitResult> {
+  const v = validateForm(body, callPoints);
+  if (!v.ok) return { ok: false, status: 400, errors: v.errors };
+
+  const test: FireTest = {
+    ...v.test, id: randomUUID(), at: deps.now(), email: who.email, via: who.via,
+  };
+
+  // Firestore first. If this fails the tester must be told: nothing has been kept.
+  try {
+    await deps.saveTest(test);
+  } catch (err) {
+    console.error('fire-test: Firestore write failed', err);
+    await safeSend(deps, alertEmail(' Fire alarm test NOT saved', [
+      'A fire alarm test could not be saved to Firestore. The tester was asked to try again.',
+      '', `Error: ${err instanceof Error ? err.message : String(err)}`,
+    ]));
+    return { ok: false, status: 500, error: 'We could not save your test. Please try again in a minute, or email healthandsafety@meadowbrookdartington.org.' };
+  }
+
+  // The sheet is the readable copy. A failure here is it@'s problem, not the tester's:
+  // the test is kept, and the daily job retries it.
+  try {
+    await deps.appendResponse(test.id, rowFor(test));
+    await deps.markSheet(test.id, true).catch((e) => console.error('fire-test: markSheet failed', e));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('fire-test: sheet append failed', { id: test.id, message });
+    await deps.markSheet(test.id, false, message).catch(() => undefined);
+    await safeSend(deps, alertEmail(' Fire alarm test not in the sheet yet', [
+      'A fire alarm test was saved to Firestore but could not be written to the sheet.',
+      'The daily job will retry. If this repeats, check the service account still has access to the H&S drive.',
+      '', `Test ID: ${test.id}`, `Error: ${message}`,
+    ]));
+  }
+
+  let emailedHs = false;
+  if (test.fault) {
+    try {
+      await deps.send(faultEmail(test, settings.alertEmail));
+      emailedHs = true;
+    } catch (err) {
+      console.error('fire-test: fault email failed', err);
+      await safeSend(deps, alertEmail(' Fire alarm fault email FAILED', [
+        `The H&S fault email for test ${test.id} could not be sent. Please forward this to ${settings.alertEmail}.`,
+        '', ...rowFor(test).map((c, i) => `${i + 1}. ${c}`),
+      ]));
+    }
+  }
+  return { ok: true, test, emailedHs };
+}
+
+async function safeSend(deps: Pick<SubmitDeps, 'send'>, e: Email): Promise<void> {
+  try { await deps.send(e); } catch (err) { console.error('fire-test: alert email failed', err); }
+}
+
+// --- Magic link -----------------------------------------------------------
+
+export const SAME_ANSWER = 'If that address is on the testers list, we have emailed you a link. It works once, for 15 minutes.';
+
+export interface LinkDeps {
+  getTesters(): Promise<Tester[]>;
+  recordLink(jti: string, email: string, expires: Date): Promise<void>;
+  send(e: Email): Promise<void>;
+}
+
+/**
+ * Emails a link only to an Active tester. Returns nothing the caller could show:
+ * the route answers SAME_ANSWER whatever happens here, listed or not, success or
+ * failure, so the response never says who is on the list.
+ */
+export async function requestLink(deps: LinkDeps, email: string, origin: string): Promise<'sent' | 'not-listed'> {
+  const t = activeTester(await deps.getTesters(), email);
+  if (!t) return 'not-listed';
+  const { token, jti, expires } = issueLink(t.email);
+  await deps.recordLink(jti, t.email, expires);
+  await deps.send(linkEmail(t.email, `${origin}/fire-alarm-test/link?t=${encodeURIComponent(token)}`));
+  return 'sent';
+}
+
+// --- Daily job ------------------------------------------------------------
+
+export interface DailyDeps {
+  unsyncedTests(): Promise<FireTest[]>;
+  appendResponse(id: string, row: string[]): Promise<unknown>;
+  markSheet(id: string, ok: boolean, error?: string | null): Promise<void>;
+  lastTest(): Promise<FireTest | null>;
+  overdueState(now: Date): Promise<{ watchingSince: Date; lastEmailAt: Date | null }>;
+  markOverdueEmailed(at: Date): Promise<void>;
+  getSettings(): Promise<FireSettings>;
+  send(e: Email): Promise<void>;
+  now(): Date;
+}
+
+export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
+  synced: number; syncFailed: number; overdue: { sent: boolean; daysSince: number };
+}> {
+  let synced = 0; let syncFailed = 0;
+  for (const t of await deps.unsyncedTests()) {
+    try {
+      await deps.appendResponse(t.id, rowFor(t));
+      await deps.markSheet(t.id, true);
+      synced += 1;
+    } catch (err) {
+      syncFailed += 1;
+      await deps.markSheet(t.id, false, err instanceof Error ? err.message : String(err)).catch(() => undefined);
+    }
+  }
+  if (syncFailed > 0) {
+    await safeSend(deps, alertEmail(' Fire alarm tests still not in the sheet', [
+      `${syncFailed} fire alarm test(s) are in Firestore but could not be written to the sheet.`,
+      'Check the fire-test service account is still a member of the H&S shared drive.',
+    ]));
+  }
+
+  const now = deps.now();
+  const settings = await deps.getSettings();
+  const last = await deps.lastTest();
+  const state = await deps.overdueState(now);
+  const decision = overdueDecision({
+    now, lastTestAt: last?.at ?? null, watchingSince: state.watchingSince,
+    lastEmailAt: state.lastEmailAt, overdueDays: settings.overdueDays,
+  });
+  let sent = false;
+  if (decision.send) {
+    try {
+      await deps.send(overdueEmail(settings.alertEmail, decision.daysSince, last, pageUrl));
+      await deps.markOverdueEmailed(now);
+      sent = true;
+    } catch (err) {
+      console.error('fire-test: overdue email failed', err);
+      await safeSend(deps, alertEmail(' Fire alarm overdue email FAILED', [
+        `No fire alarm test for ${decision.daysSince} days, and the reminder to ${settings.alertEmail} could not be sent.`,
+      ]));
+    }
+  }
+  return { synced, syncFailed, overdue: { sent, daysSince: decision.daysSince } };
+}
