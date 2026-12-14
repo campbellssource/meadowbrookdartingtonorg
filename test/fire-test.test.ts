@@ -11,7 +11,7 @@ import {
 } from '../src/lib/fire-test/auth.ts';
 import type { Tester } from '../src/lib/fire-test/auth.ts';
 import { signSession as signAdmin, verifySession as verifyAdmin, ADMIN_COOKIE } from '../src/lib/booking/admin-auth.ts';
-import { parseTesters, parseSettings } from '../src/lib/fire-test/sheet.ts';
+import { parseTesters, parseSettings, withTimeout } from '../src/lib/fire-test/sheet.ts';
 import { submitTest, requestLink, runDaily, SAME_ANSWER } from '../src/lib/fire-test/service.ts';
 import type { Email } from '../src/lib/booking/email.ts';
 
@@ -316,6 +316,17 @@ describe('submitting', () => {
     assert.equal(sent.length, 0);
   });
 
+  test('a fault reaches H&S even when the sheet is stalled', async () => {
+    let appendCalledAfterEmail = false; let emailed = false;
+    const { deps, sent } = make({ append: async () => { appendCalledAfterEmail = emailed; throw new Error('timed out'); } });
+    const send = deps.send;
+    deps.send = async (e: Email) => { if (e.to === 'hs@x') emailed = true; await send(e); };
+    const r = await submitTest(deps, who, { ...good, panelNormal: 'no', faults: 'Fault light on' }, CPS, { alertEmail: 'hs@x' });
+    assert.ok(r.ok && r.emailedHs);
+    assert.ok(appendCalledAfterEmail, 'fault email goes before the sheet append');
+    assert.ok(sent.some((e) => e.to === 'hs@x'));
+  });
+
   test('a No emails H&S', async () => {
     const { deps, sent } = make();
     const r = await submitTest(deps, who, { ...good, panelNormal: 'no', faults: 'Fault light on' }, CPS, { alertEmail: 'hs@x' });
@@ -350,10 +361,8 @@ describe('the daily job', () => {
       markSheet: async (_: string, ok: boolean) => { marks.push(ok); },
       lastTest: async () => sample({ at: new Date('2026-12-01T10:00:00Z') }),
       overdueState: async () => ({ watchingSince: new Date('2026-11-01'), lastEmailAt: emailedAt }),
-      claimOverdueEmail: async (seen: Date | null, d: Date) => {
-        if ((seen?.getTime() ?? null) !== (emailedAt?.getTime() ?? null)) return false;
-        emailedAt = d; return true;
-      },
+      claimOverdueEmail: async (seen: Date | null) => (seen?.getTime() ?? null) === (emailedAt?.getTime() ?? null),
+      markOverdueEmailed: async (d: Date) => { emailedAt = d; },
       releaseOverdueEmail: async () => undefined,
       getSettings: async () => ({ panelCode: null, alertEmail: 'hs@x', overdueDays: 8 }),
       send: async (e: Email) => { sent.push(e); },
@@ -380,6 +389,7 @@ describe('review fixes', () => {
       lastTest: async () => sample({ at: new Date('2026-12-01T10:00:00Z') }),
       overdueState: async () => ({ watchingSince: new Date('2026-11-01'), lastEmailAt: null }),
       claimOverdueEmail: async () => true,
+      markOverdueEmailed: async () => undefined,
       releaseOverdueEmail: async () => undefined,
       getSettings: async () => ({ panelCode: null, alertEmail: 'hs@x', overdueDays: 8 }),
       send: async (e: Email) => { sent.push(e); },
@@ -412,15 +422,28 @@ describe('review fixes', () => {
     assert.equal(sent.filter((e) => e.to === 'hs@x').length, 0);
   });
 
-  test('a failed overdue send gives the claim back', async () => {
-    const released: (Date | null)[] = [];
+  test('a failed overdue send frees the lease and records nothing', async () => {
+    let released = 0; const marked: Date[] = [];
     const { deps } = daily({
       send: async (e: Email) => { if (e.to === 'hs@x') throw new Error('brevo down'); },
-      releaseOverdueEmail: async (_c: Date, prev: Date | null) => { released.push(prev); },
+      releaseOverdueEmail: async () => { released += 1; },
+      markOverdueEmailed: async (d: Date) => { marked.push(d); },
     });
     const r = await runDaily(deps, 'https://x');
     assert.equal(r.overdue.sent, false);
-    assert.deepEqual(released, [null]);
+    assert.equal(released, 1);
+    assert.equal(marked.length, 0, 'lastEmailAt must only move after a real send');
+  });
+
+  test('a sent overdue email is recorded after the send, not before', async () => {
+    const order: string[] = [];
+    const { deps } = daily({
+      claimOverdueEmail: async () => { order.push('claim'); return true; },
+      send: async (e: Email) => { if (e.to === 'hs@x') order.push('send'); },
+      markOverdueEmailed: async () => { order.push('mark'); },
+    });
+    await runDaily(deps, 'https://x');
+    assert.deepEqual(order, ['claim', 'send', 'mark']);
   });
 
   test('next due uses each point\'s latest test, however old', () => {
@@ -454,6 +477,13 @@ describe('review fixes', () => {
     } finally {
       if (before !== undefined) process.env.BOOKING_MAGIC_LINK_SECRET = before;
     }
+  });
+});
+
+describe('Sheets time limit', () => {
+  test('withTimeout rejects a stalled call', async () => {
+    await assert.rejects(withTimeout(new Promise(() => undefined), 20, 'Sheets read'), /timed out after 20 ms/);
+    assert.equal(await withTimeout(Promise.resolve(7), 20, 'x'), 7);
   });
 });
 

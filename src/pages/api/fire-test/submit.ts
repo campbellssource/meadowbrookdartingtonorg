@@ -5,7 +5,7 @@
 import type { APIRoute } from 'astro';
 import { send } from '../../../lib/booking/email.ts';
 import { getContent } from '../../../lib/fire-test/content.ts';
-import { appendResponse, getSettings, DEFAULT_ALERT_EMAIL } from '../../../lib/fire-test/sheet.ts';
+import { appendResponse, getSettings, withTimeout, DEFAULT_ALERT_EMAIL } from '../../../lib/fire-test/sheet.ts';
 import { markSheet, saveTest } from '../../../lib/fire-test/store.ts';
 import { submitTest } from '../../../lib/fire-test/service.ts';
 import { currentIdentity, json, readJson } from '../../../lib/fire-test/http.ts';
@@ -20,8 +20,10 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   if (!body) return json({ error: 'Invalid request.' }, 400);
 
   const { callPoints } = await getContent();
-  // The alert address is in the sheet; if it cannot be read, the default is the right one anyway.
-  const alertEmail = await getSettings().then((s) => s.alertEmail).catch(() => DEFAULT_ALERT_EMAIL);
+  // The alert address is in the sheet; if it cannot be read quickly, the default is
+  // the right one anyway. Capped short: this runs before the test is saved.
+  const alertEmail = await withTimeout(getSettings(), 3000, 'Settings read')
+    .then((s) => s.alertEmail).catch(() => DEFAULT_ALERT_EMAIL);
 
   const r = await submitTest(
     { saveTest, appendResponse, markSheet, send, now: () => new Date() },

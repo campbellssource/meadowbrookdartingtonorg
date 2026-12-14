@@ -52,6 +52,22 @@ export async function submitTest(
     return { ok: false, status: 500, error: 'We could not save your test. Please try again in a minute, or email healthandsafety@meadowbrookdartington.org.' };
   }
 
+  // The fault email before the sheet: H&S hearing about a fault must not wait on
+  // (or be lost behind) the readable copy.
+  let emailedHs = false;
+  if (test.fault) {
+    try {
+      await deps.send(faultEmail(test, settings.alertEmail));
+      emailedHs = true;
+    } catch (err) {
+      console.error('fire-test: fault email failed', err);
+      await safeSend(deps, alertEmail(' Fire alarm fault email FAILED', [
+        `The H&S fault email for test ${test.id} could not be sent. Please forward this to ${settings.alertEmail}.`,
+        '', ...rowFor(test).map((c, i) => `${i + 1}. ${c}`),
+      ], TAG));
+    }
+  }
+
   // The sheet is the readable copy. A failure here is it@'s problem, not the tester's:
   // the test is kept, and the daily job retries it.
   try {
@@ -68,19 +84,6 @@ export async function submitTest(
     ], TAG));
   }
 
-  let emailedHs = false;
-  if (test.fault) {
-    try {
-      await deps.send(faultEmail(test, settings.alertEmail));
-      emailedHs = true;
-    } catch (err) {
-      console.error('fire-test: fault email failed', err);
-      await safeSend(deps, alertEmail(' Fire alarm fault email FAILED', [
-        `The H&S fault email for test ${test.id} could not be sent. Please forward this to ${settings.alertEmail}.`,
-        '', ...rowFor(test).map((c, i) => `${i + 1}. ${c}`),
-      ], TAG));
-    }
-  }
   return { ok: true, test, emailedHs };
 }
 
@@ -132,9 +135,11 @@ export interface DailyDeps {
   markSheet(id: string, ok: boolean, error?: string | null): Promise<void>;
   lastTest(): Promise<FireTest | null>;
   overdueState(now: Date): Promise<{ watchingSince: Date; lastEmailAt: Date | null }>;
-  /** Compare-and-set on `lastEmailAt` (`store.ts`): false if another run got there first. */
-  claimOverdueEmail(seen: Date | null, at: Date): Promise<boolean>;
-  releaseOverdueEmail(claimed: Date, previous: Date | null): Promise<void>;
+  /** Expiring send lease (`store.ts`): false if another run holds it or already sent. */
+  claimOverdueEmail(seen: Date | null, now: Date): Promise<boolean>;
+  /** Only after the email has really gone. */
+  markOverdueEmailed(at: Date): Promise<void>;
+  releaseOverdueEmail(): Promise<void>;
   getSettings(): Promise<FireSettings>;
   send(e: Email): Promise<void>;
   now(): Date;
@@ -188,17 +193,23 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
   });
   let sent = false;
   if (decision.send && await deps.claimOverdueEmail(state.lastEmailAt, now)) {
+    // lastEmailAt moves only below, once the email has gone (see claimOverdueEmail).
     try {
       await deps.send(overdueEmail(settings.alertEmail, decision.daysSince, last, pageUrl));
       sent = true;
     } catch (err) {
       console.error('fire-test: overdue email failed', err);
-      await deps.releaseOverdueEmail(now, state.lastEmailAt)
-        .catch((e) => console.error('fire-test: could not release overdue claim', e));
+      await deps.releaseOverdueEmail()
+        .catch((e) => console.error('fire-test: could not release overdue lease', e));
       await safeSend(deps, alertEmail(' Fire alarm overdue email FAILED', [
         `No fire alarm test for ${decision.daysSince} days, and the reminder to ${settings.alertEmail} could not be sent.`,
       ], TAG));
     }
+  }
+  if (sent) {
+    // If this fails the lease still expires, and a later run may send again:
+    // a duplicate reminder is better than a missed one.
+    await deps.markOverdueEmailed(now).catch((e) => console.error('fire-test: could not record overdue email', e));
   }
   return { synced, syncFailed, overdue: { sent, daysSince: decision.daysSince } };
 }

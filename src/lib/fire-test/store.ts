@@ -170,33 +170,38 @@ export async function overdueState(now = new Date()): Promise<OverdueState> {
 
 const sameInstant = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
 
+/** How long one run owns the overdue send. A crashed run frees it this soon. */
+export const OVERDUE_LEASE_MS = 15 * 60_000;
+
 /**
- * Claims the right to send the overdue email: sets `lastEmailAt` to `at` only if
- * it is still `seen` (what the caller decided from). Two overlapping runs (a
- * Scheduler retry, say) both decide to send, but only one wins this, so the
- * once-a-week rule holds. A transaction, so it holds across instances.
+ * Takes a short lease on sending the overdue email. Granted only if `lastEmailAt`
+ * is still `seen` (what the caller decided from) and nobody else holds an
+ * unexpired lease, so two overlapping runs cannot both send. `lastEmailAt` itself
+ * is only moved by `markOverdueEmailed`, after a successful send: a run that dies
+ * mid-send leaves it untouched, and the next run retries once the lease expires.
  */
-export async function claimOverdueEmail(seen: Date | null, at: Date): Promise<boolean> {
+export async function claimOverdueEmail(seen: Date | null, now: Date): Promise<boolean> {
   const db = await getDb();
   const ref = db.collection('fireTestState').doc('overdue');
   return db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    const current = (snap.data()?.lastEmailAt as Timestamp | null | undefined)?.toDate() ?? null;
-    if (!sameInstant(current, seen)) return false;
-    tx.update(ref, { lastEmailAt: Timestamp.fromDate(at) });
+    const d = (await tx.get(ref)).data() ?? {};
+    const last = (d.lastEmailAt as Timestamp | null | undefined)?.toDate() ?? null;
+    const until = (d.sendingUntil as Timestamp | null | undefined)?.toMillis() ?? 0;
+    if (!sameInstant(last, seen) || until > now.getTime()) return false;
+    tx.set(ref, { sendingUntil: Timestamp.fromMillis(now.getTime() + OVERDUE_LEASE_MS) }, { merge: true });
     return true;
   });
 }
 
-/** Gives the claim back after a failed send, so tomorrow's run tries again. */
-export async function releaseOverdueEmail(claimed: Date, previous: Date | null): Promise<void> {
+/** After a successful send: records it and frees the lease. */
+export async function markOverdueEmailed(at: Date): Promise<void> {
   const db = await getDb();
-  const ref = db.collection('fireTestState').doc('overdue');
-  await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    const current = (snap.data()?.lastEmailAt as Timestamp | null | undefined)?.toDate() ?? null;
-    if (sameInstant(current, claimed)) {
-      tx.update(ref, { lastEmailAt: previous ? Timestamp.fromDate(previous) : null });
-    }
-  });
+  await db.collection('fireTestState').doc('overdue')
+    .set({ lastEmailAt: Timestamp.fromDate(at), sendingUntil: null }, { merge: true });
+}
+
+/** After a failed send: frees the lease so the next run can try. */
+export async function releaseOverdueEmail(): Promise<void> {
+  const db = await getDb();
+  await db.collection('fireTestState').doc('overdue').set({ sendingUntil: null }, { merge: true });
 }

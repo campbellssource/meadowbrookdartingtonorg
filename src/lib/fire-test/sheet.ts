@@ -43,14 +43,32 @@ async function getClient(): Promise<Client> {
   return client;
 }
 
+/**
+ * The longest any one Sheets step (token, then request) may take. The sheet is
+ * the readable copy, never the record: a stalled Sheets must fail fast so the
+ * tester's save and the H&S fault email are not held up behind it.
+ */
+export const SHEETS_TIMEOUT_MS = 8000;
+
+export function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+
 async function call(path: string, init: RequestInit = {}): Promise<any> {
   const id = sheetId();
   if (!id) throw new Error('FIRE_TEST_SHEET_ID is not set');
-  const raw = await (await getClient()).getAccessToken();
+  const raw = await withTimeout(
+    getClient().then((c) => c.getAccessToken()), SHEETS_TIMEOUT_MS, 'Sheets sign-in',
+  );
   const token = typeof raw === 'string' ? raw : raw?.token;
   if (!token) throw new Error('Could not obtain a Google access token for the fire test sheet');
   const res = await fetch(`${BASE}/${id}${path}`, {
     ...init,
+    signal: AbortSignal.timeout(SHEETS_TIMEOUT_MS),
     headers: { ...(init.headers ?? {}), Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
   });
   if (!res.ok) throw new Error(`Sheets ${res.status}: ${(await res.text()).slice(0, 300)}`);

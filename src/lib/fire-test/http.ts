@@ -4,7 +4,7 @@ import type { AstroCookies } from 'astro';
 import { ADMIN_HEADERS } from '../booking/admin-auth.ts';
 import { FIRETEST_COOKIE, verifySession } from './auth.ts';
 import type { Identity } from './auth.ts';
-import { getTesters } from './sheet.ts';
+import { getTesters, withTimeout } from './sheet.ts';
 
 export const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
@@ -30,7 +30,7 @@ export async function currentIdentity(cookies: AstroCookies): Promise<Identity |
   const cookie = cookies.get(FIRETEST_COOKIE)?.value;
   if (!cookie) return null;
   let testers: Awaited<ReturnType<typeof getTesters>> = [];
-  try { testers = await getTesters(); } catch (err) {
+  try { testers = await withTimeout(getTesters(), 3000, 'Testers read'); } catch (err) {
     console.error('fire-test: could not read Testers', err instanceof Error ? err.message : String(err));
   }
   return verifySession(cookie, testers);
