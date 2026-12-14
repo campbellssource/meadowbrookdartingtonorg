@@ -16,7 +16,7 @@ import {
 import { currentIdentity } from '../../lib/fire-test/http.ts';
 import { getContent } from '../../lib/fire-test/content.ts';
 import { getSettings } from '../../lib/fire-test/sheet.ts';
-import { recentTests } from '../../lib/fire-test/store.ts';
+import { lastTestedByCallPoint, recentTests } from '../../lib/fire-test/store.ts';
 import { CHECKS, ORGANISATIONS, fillCode, nextDue, recentFor } from '../../lib/fire-test/log.ts';
 import type { RecentRow } from '../../lib/fire-test/log.ts';
 
@@ -64,9 +64,12 @@ if (who) {
     console.error('fire-test: could not read Settings', err instanceof Error ? err.message : String(err));
   }
   try {
-    const history = await recentTests();
+    const [history, lastTested] = await Promise.all([
+      recentTests(), lastTestedByCallPoint(content.callPoints.map((c) => c.no)),
+    ]);
     recent = recentFor(history, who.isWorkspace);
-    due = nextDue(content.callPoints, history);
+    // From each point's latest test over the whole log, not the recent window.
+    due = nextDue(content.callPoints, lastTested);
   } catch (err) {
     historyProblem = true;
     due = content.callPoints[0] ?? null;
@@ -151,7 +154,7 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
           {content.beforeYouStart && <p class="fa-before">{content.beforeYouStart}</p>}
 
           {videoKind === 'embed' && (
-            <div class="fa-video"><iframe src={video} title="How to test the fire alarm" loading="lazy" referrerpolicy="no-referrer" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+            <div class="fa-video"><iframe src={video} title="How to test the fire alarm" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
           )}
           {videoKind === 'file' && (
             <div class="fa-video"><video src={video} controls preload="metadata" playsinline></video></div>
@@ -170,7 +173,7 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
             <div class="fa-field">
               <label for="fa-name">Your name</label>
               <input id="fa-name" name="name" required value={who.name} autocomplete="name" />
-              <p class="fa-err" data-for="name" hidden></p>
+              <p class="fa-err" tabindex="-1" data-for="name" hidden></p>
             </div>
             <div class="fa-field">
               <label for="fa-org">Testing on behalf of</label>
@@ -178,34 +181,34 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
                 {ORGANISATIONS.map((o) => <option value={o} selected={o === prefillOrg}>{o}</option>)}
               </select>
               <input id="fa-org-other" name="organisationOther" placeholder="Which organisation?" value={prefillOther} hidden={prefillOrg !== 'Other'} />
-              <p class="fa-err" data-for="organisation" hidden></p>
+              <p class="fa-err" tabindex="-1" data-for="organisation" hidden></p>
             </div>
             <div class="fa-field">
               <label for="fa-cp">Call point</label>
               <select id="fa-cp" name="callPoint" required>
                 {content.callPoints.map((c) => <option value={c.no} selected={c.no === due?.no}>{c.no} – {c.location}</option>)}
               </select>
-              <p class="fa-err" data-for="callPoint" hidden></p>
+              <p class="fa-err" tabindex="-1" data-for="callPoint" hidden></p>
             </div>
             {CHECKS.map(({ key, label }) => (
               <fieldset class="fa-yn">
                 <legend>{label}</legend>
                 <label><input type="radio" name={key} value="yes" required /> Yes</label>
                 <label><input type="radio" name={key} value="no" /> No</label>
-                <p class="fa-err" data-for={key} hidden></p>
+                <p class="fa-err" tabindex="-1" data-for={key} hidden></p>
               </fieldset>
             ))}
             <div class="fa-field">
               <label for="fa-faults">Faults / anything unusual <span class="fa-opt" id="fa-faults-req">(required if you answered No)</span></label>
               <textarea id="fa-faults" name="faults" rows="3" maxlength="1000"></textarea>
-              <p class="fa-err" data-for="faults" hidden></p>
+              <p class="fa-err" tabindex="-1" data-for="faults" hidden></p>
             </div>
             <div class="fa-field">
               <label for="fa-action">Action taken <span class="fa-opt">(optional)</span></label>
               <textarea id="fa-action" name="actionTaken" rows="2" maxlength="1000"></textarea>
             </div>
             <button class="mw-btn mw-btn-primary mw-btn-lg fa-full" type="submit">Record the test</button>
-            <p class="fa-deny" id="fa-form-err" hidden></p>
+            <p class="fa-deny" id="fa-form-err" role="alert" tabindex="-1" hidden></p>
           </form>
 
           <div id="fa-done" class="fa-card" hidden>
@@ -306,11 +309,15 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
         const p = form.querySelector<HTMLElement>(`.fa-err[data-for="${k}"]`);
         if (p) { p.textContent = v; p.hidden = false; first ??= p; }
       }
+      // Focus, not just scroll: with novalidate, this is how keyboard and
+      // screen-reader users learn what is missing.
       first?.closest('.fa-field, .fa-yn')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      first?.focus({ preventScroll: true });
       return;
     }
     formErr.textContent = data.error ?? 'Could not record the test. Please check your signal and try again.';
     formErr.hidden = false;
+    formErr.focus();
   });
 </script>
 

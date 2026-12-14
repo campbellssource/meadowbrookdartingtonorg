@@ -350,7 +350,11 @@ describe('the daily job', () => {
       markSheet: async (_: string, ok: boolean) => { marks.push(ok); },
       lastTest: async () => sample({ at: new Date('2026-12-01T10:00:00Z') }),
       overdueState: async () => ({ watchingSince: new Date('2026-11-01'), lastEmailAt: emailedAt }),
-      markOverdueEmailed: async (d: Date) => { emailedAt = d; },
+      claimOverdueEmail: async (seen: Date | null, d: Date) => {
+        if ((seen?.getTime() ?? null) !== (emailedAt?.getTime() ?? null)) return false;
+        emailedAt = d; return true;
+      },
+      releaseOverdueEmail: async () => undefined,
       getSettings: async () => ({ panelCode: null, alertEmail: 'hs@x', overdueDays: 8 }),
       send: async (e: Email) => { sent.push(e); },
       now: () => new Date('2026-12-10T08:00:00Z'),
@@ -375,7 +379,8 @@ describe('review fixes', () => {
       markSheet: async () => undefined,
       lastTest: async () => sample({ at: new Date('2026-12-01T10:00:00Z') }),
       overdueState: async () => ({ watchingSince: new Date('2026-11-01'), lastEmailAt: null }),
-      markOverdueEmailed: async () => undefined,
+      claimOverdueEmail: async () => true,
+      releaseOverdueEmail: async () => undefined,
       getSettings: async () => ({ panelCode: null, alertEmail: 'hs@x', overdueDays: 8 }),
       send: async (e: Email) => { sent.push(e); },
       now: () => new Date('2026-12-10T08:00:00Z'),
@@ -398,6 +403,35 @@ describe('review fixes', () => {
     assert.ok(r.overdue.sent);
     assert.ok(sent.some((e) => e.to === 'it@meadowbrookdartington.org' && /Settings/.test(e.subject)));
     assert.ok(sent.some((e) => e.to === 'healthandsafety@meadowbrookdartington.org'));
+  });
+
+  test('a run that loses the overdue claim does not send', async () => {
+    const { deps, sent } = daily({ claimOverdueEmail: async () => false });
+    const r = await runDaily(deps, 'https://x');
+    assert.equal(r.overdue.sent, false);
+    assert.equal(sent.filter((e) => e.to === 'hs@x').length, 0);
+  });
+
+  test('a failed overdue send gives the claim back', async () => {
+    const released: (Date | null)[] = [];
+    const { deps } = daily({
+      send: async (e: Email) => { if (e.to === 'hs@x') throw new Error('brevo down'); },
+      releaseOverdueEmail: async (_c: Date, prev: Date | null) => { released.push(prev); },
+    });
+    const r = await runDaily(deps, 'https://x');
+    assert.equal(r.overdue.sent, false);
+    assert.deepEqual(released, [null]);
+  });
+
+  test('next due uses each point\'s latest test, however old', () => {
+    const cps = [{ no: '2', location: 'A' }, { no: '12', location: 'B' }, { no: '15', location: 'C' }] as CallPoint[];
+    const last = [
+      { callPointNo: '2', at: new Date('2026-12-01') },
+      { callPointNo: '12', at: new Date('2024-01-01') }, // long ago, outside any recent window
+      { callPointNo: '15', at: new Date('2026-11-01') },
+    ];
+    assert.equal(nextDue(cps, last)?.no, '12');
+    assert.equal(nextDue(cps, last.slice(1))?.no, '2', 'never tested beats everything');
   });
 
   test('a failed link email alerts it@ and is rethrown', async () => {

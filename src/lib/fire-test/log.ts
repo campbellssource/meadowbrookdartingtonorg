@@ -173,7 +173,9 @@ export interface PastTest {
  * The call point tested longest ago, so all are covered in rotation (BS 5839-1).
  * Never tested beats anything; ties go to the order the call points are listed in.
  */
-export function nextDue(callPoints: CallPoint[], history: PastTest[]): CallPoint | null {
+export function nextDue(
+  callPoints: CallPoint[], history: Pick<PastTest, 'at' | 'callPointNo'>[],
+): CallPoint | null {
   if (callPoints.length === 0) return null;
   const last = new Map<string, number>();
   for (const h of history) {

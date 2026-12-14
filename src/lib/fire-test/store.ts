@@ -93,6 +93,26 @@ export async function latestTest(): Promise<FireTest | null> {
   return latest ?? null;
 }
 
+/**
+ * When each call point was last tested, over the whole log, not just the recent
+ * window: "next due" must not forget a point because it has not been tested in a
+ * long while. One equality query per point (no composite index needed), reading
+ * only the two fields it uses. A point never tested is simply absent.
+ */
+export async function lastTestedByCallPoint(nos: string[]): Promise<{ callPointNo: string; at: Date }[]> {
+  const db = await getDb();
+  const out = await Promise.all(nos.map(async (no) => {
+    const snap = await db.collection(TESTS).where('callPointNo', '==', no).select('at').get();
+    let latest: Date | null = null;
+    for (const d of snap.docs) {
+      const at = (d.get('at') as Timestamp | undefined)?.toDate();
+      if (at && (!latest || at > latest)) latest = at;
+    }
+    return latest ? { callPointNo: no, at: latest } : null;
+  }));
+  return out.filter((x): x is { callPointNo: string; at: Date } => x !== null);
+}
+
 /** Tests not yet in the sheet, oldest first. */
 export async function unsyncedTests(limit = 50): Promise<FireTest[]> {
   const db = await getDb();
@@ -148,7 +168,35 @@ export async function overdueState(now = new Date()): Promise<OverdueState> {
   });
 }
 
-export async function markOverdueEmailed(at: Date): Promise<void> {
+const sameInstant = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
+
+/**
+ * Claims the right to send the overdue email: sets `lastEmailAt` to `at` only if
+ * it is still `seen` (what the caller decided from). Two overlapping runs (a
+ * Scheduler retry, say) both decide to send, but only one wins this, so the
+ * once-a-week rule holds. A transaction, so it holds across instances.
+ */
+export async function claimOverdueEmail(seen: Date | null, at: Date): Promise<boolean> {
   const db = await getDb();
-  await db.collection('fireTestState').doc('overdue').update({ lastEmailAt: Timestamp.fromDate(at) });
+  const ref = db.collection('fireTestState').doc('overdue');
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const current = (snap.data()?.lastEmailAt as Timestamp | null | undefined)?.toDate() ?? null;
+    if (!sameInstant(current, seen)) return false;
+    tx.update(ref, { lastEmailAt: Timestamp.fromDate(at) });
+    return true;
+  });
+}
+
+/** Gives the claim back after a failed send, so tomorrow's run tries again. */
+export async function releaseOverdueEmail(claimed: Date, previous: Date | null): Promise<void> {
+  const db = await getDb();
+  const ref = db.collection('fireTestState').doc('overdue');
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const current = (snap.data()?.lastEmailAt as Timestamp | null | undefined)?.toDate() ?? null;
+    if (sameInstant(current, claimed)) {
+      tx.update(ref, { lastEmailAt: previous ? Timestamp.fromDate(previous) : null });
+    }
+  });
 }

@@ -132,7 +132,9 @@ export interface DailyDeps {
   markSheet(id: string, ok: boolean, error?: string | null): Promise<void>;
   lastTest(): Promise<FireTest | null>;
   overdueState(now: Date): Promise<{ watchingSince: Date; lastEmailAt: Date | null }>;
-  markOverdueEmailed(at: Date): Promise<void>;
+  /** Compare-and-set on `lastEmailAt` (`store.ts`): false if another run got there first. */
+  claimOverdueEmail(seen: Date | null, at: Date): Promise<boolean>;
+  releaseOverdueEmail(claimed: Date, previous: Date | null): Promise<void>;
   getSettings(): Promise<FireSettings>;
   send(e: Email): Promise<void>;
   now(): Date;
@@ -185,13 +187,14 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
     lastEmailAt: state.lastEmailAt, overdueDays: settings.overdueDays,
   });
   let sent = false;
-  if (decision.send) {
+  if (decision.send && await deps.claimOverdueEmail(state.lastEmailAt, now)) {
     try {
       await deps.send(overdueEmail(settings.alertEmail, decision.daysSince, last, pageUrl));
-      await deps.markOverdueEmailed(now);
       sent = true;
     } catch (err) {
       console.error('fire-test: overdue email failed', err);
+      await deps.releaseOverdueEmail(now, state.lastEmailAt)
+        .catch((e) => console.error('fire-test: could not release overdue claim', e));
       await safeSend(deps, alertEmail(' Fire alarm overdue email FAILED', [
         `No fire alarm test for ${decision.daysSince} days, and the reminder to ${settings.alertEmail} could not be sent.`,
       ], TAG));
