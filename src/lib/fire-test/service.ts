@@ -151,7 +151,9 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
       synced += 1;
     } catch (err) {
       syncFailed += 1;
-      await deps.markSheet(t.id, false, err instanceof Error ? err.message : String(err)).catch(() => undefined);
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('fire-test: retry append failed', { id: t.id, message });
+      await deps.markSheet(t.id, false, message).catch(() => undefined);
     }
   }
   if (syncFailed > 0) {
