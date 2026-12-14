@@ -70,6 +70,9 @@ export function signSession(email: string, now = new Date()): string {
 export function verifySession(
   cookie: string | undefined, now = new Date(), allowed: Allowlist = isAllowed,
 ): string | null {
+  // Before secret(): signed-out visitors have no cookie, and previews have no
+  // secret. That must be "not signed in", not a server error.
+  if (!cookie) return null;
   const v = verifyValue<{ email?: string; exp?: number }>(secret(), cookie);
   if (!v.ok) return null;
   const { email, exp } = v.payload ?? {};

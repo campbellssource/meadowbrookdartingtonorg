@@ -71,6 +71,7 @@ export function signSession(id: Omit<Identity, 'isWorkspace'>, now = new Date())
 export function verifySession(
   cookie: string | undefined, testers: Tester[], now = new Date(),
 ): Identity | null {
+  if (!cookie) return null; // before key(): no cookie is "signed out", even with no secret set
   const v = verifyValue<SessionPayload>(key(), cookie);
   if (!v.ok) return null;
   const p = v.payload;
@@ -106,6 +107,7 @@ export type LinkCheck =
 
 /** Signature and expiry only. Single use is Firestore's job (`store.ts`). */
 export function verifyLink(token: string | null | undefined, now = new Date()): LinkCheck {
+  if (!token) return { ok: false, reason: 'invalid' };
   const v = verifyValue<LinkPayload>(key(), token);
   if (!v.ok) return { ok: false, reason: 'invalid' };
   const p = v.payload;

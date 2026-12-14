@@ -4,7 +4,9 @@
 //   fireAlarmTests/{id}   every test, written before the sheet. A Sheets outage or
 //                         a lost permission never loses a test: the row is kept
 //                         here with `sheetAppended: false` and the daily job
-//                         retries it.
+//                         retries it. `sheetClaimUntil` is a lease: whoever
+//                         holds it (the submit request, or the daily job) is the
+//                         only one appending that test, across every instance.
 //   fireTestLinks/{jti}   one per emailed link, consumed in a transaction so the
 //                         link works exactly once.
 //   fireTestState/overdue when the overdue check started watching and when it
@@ -22,15 +24,45 @@ interface StoredTest extends Omit<FireTest, 'at'> {
   sheetAppended: boolean;
   sheetError: string | null;
   sheetAttempts: number;
+  sheetClaimUntil: Timestamp | null;
 }
 
+/**
+ * How long one caller owns a test's sheet append. Long enough for a slow Sheets
+ * call; the daily job only looks once a day, so a crashed holder costs a day at most.
+ */
+export const SHEET_LEASE_MS = 10 * 60_000;
+
+/**
+ * Saves a new test, already claimed by the request that is about to append it,
+ * so the daily job cannot pick it up and append it a second time meanwhile.
+ */
 export async function saveTest(t: FireTest): Promise<void> {
   const db = await getDb();
   // create(), not set(): an ID collision must fail loudly rather than overwrite a test.
   await db.collection(TESTS).doc(t.id).create({
     ...t, at: Timestamp.fromDate(t.at),
     sheetAppended: false, sheetError: null, sheetAttempts: 0,
+    sheetClaimUntil: Timestamp.fromMillis(Date.now() + SHEET_LEASE_MS),
   } satisfies StoredTest);
+}
+
+/**
+ * Takes the sheet-append lease for one test. False if it is already in the sheet
+ * or someone else holds an unexpired lease. A transaction, so two instances
+ * cannot both win.
+ */
+export async function claimSheetSync(id: string, now = new Date()): Promise<boolean> {
+  const db = await getDb();
+  const ref = db.collection(TESTS).doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const d = snap.data() as StoredTest | undefined;
+    if (!d || d.sheetAppended) return false;
+    if (d.sheetClaimUntil && d.sheetClaimUntil.toMillis() > now.getTime()) return false;
+    tx.update(ref, { sheetClaimUntil: Timestamp.fromMillis(now.getTime() + SHEET_LEASE_MS) });
+    return true;
+  });
 }
 
 export async function markSheet(id: string, ok: boolean, error: string | null = null): Promise<void> {
@@ -39,7 +71,11 @@ export async function markSheet(id: string, ok: boolean, error: string | null = 
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const attempts = ((snap.data() as StoredTest | undefined)?.sheetAttempts ?? 0) + 1;
-    tx.update(ref, { sheetAppended: ok, sheetError: error ? error.slice(0, 300) : null, sheetAttempts: attempts });
+    // Releases the lease either way: a failed test is free for the next retry.
+    tx.update(ref, {
+      sheetAppended: ok, sheetError: error ? error.slice(0, 300) : null,
+      sheetAttempts: attempts, sheetClaimUntil: null,
+    });
   });
 }
 

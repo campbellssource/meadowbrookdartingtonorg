@@ -11,6 +11,7 @@ import { activeTester, issueLink } from './auth.ts';
 import type { CallPoint, FireTest } from './log.ts';
 import { overdueDecision, rowFor, validateForm } from './log.ts';
 import type { FireSettings } from './sheet.ts';
+import { DEFAULT_ALERT_EMAIL, DEFAULT_OVERDUE_DAYS } from './sheet.ts';
 import { faultEmail, linkEmail, overdueEmail } from './email.ts';
 
 export interface SubmitDeps {
@@ -104,7 +105,17 @@ export async function requestLink(deps: LinkDeps, email: string, origin: string)
   if (!t) return 'not-listed';
   const { token, jti, expires } = issueLink(t.email);
   await deps.recordLink(jti, t.email, expires);
-  await deps.send(linkEmail(t.email, `${origin}/fire-alarm-test/link?t=${encodeURIComponent(token)}`));
+  try {
+    await deps.send(linkEmail(t.email, `${origin}/fire-alarm-test/link?t=${encodeURIComponent(token)}`));
+  } catch (err) {
+    // The tester cannot sign in and will not know why; it@ must hear about it.
+    // Rethrown so the route logs it; its answer to the browser stays SAME_ANSWER.
+    await safeSend(deps, alertEmail(' Fire alarm test sign-in link FAILED', [
+      `A sign-in link for ${t.email} could not be emailed. They cannot record a test until this is fixed.`,
+      '', `Error: ${err instanceof Error ? err.message : String(err)}`,
+    ]));
+    throw err;
+  }
   return 'sent';
 }
 
@@ -112,6 +123,8 @@ export async function requestLink(deps: LinkDeps, email: string, origin: string)
 
 export interface DailyDeps {
   unsyncedTests(): Promise<FireTest[]>;
+  /** The per-test lease (`store.ts`), shared with the submit request. */
+  claimSheetSync(id: string): Promise<boolean>;
   appendResponse(id: string, row: string[]): Promise<unknown>;
   markSheet(id: string, ok: boolean, error?: string | null): Promise<void>;
   lastTest(): Promise<FireTest | null>;
@@ -127,6 +140,8 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
 }> {
   let synced = 0; let syncFailed = 0;
   for (const t of await deps.unsyncedTests()) {
+    // Skipped if a submit request is still appending it (or another run is).
+    if (!(await deps.claimSheetSync(t.id).catch(() => false))) continue;
     try {
       await deps.appendResponse(t.id, rowFor(t));
       await deps.markSheet(t.id, true);
@@ -144,7 +159,20 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
   }
 
   const now = deps.now();
-  const settings = await deps.getSettings();
+  // A Sheets outage must not silence the reminder: the last test is in Firestore,
+  // so carry on with the defaults and tell it@.
+  let settings: FireSettings;
+  try {
+    settings = await deps.getSettings();
+  } catch (err) {
+    console.error('fire-test: could not read Settings', err);
+    settings = { panelCode: null, alertEmail: DEFAULT_ALERT_EMAIL, overdueDays: DEFAULT_OVERDUE_DAYS };
+    await safeSend(deps, alertEmail(' Fire alarm test Settings unreadable', [
+      'The daily fire alarm job could not read the Settings tab, so the overdue check used the defaults',
+      `(${DEFAULT_OVERDUE_DAYS} days, ${DEFAULT_ALERT_EMAIL}). Check the service account can still open the sheet.`,
+      '', `Error: ${err instanceof Error ? err.message : String(err)}`,
+    ]));
+  }
   const last = await deps.lastTest();
   const state = await deps.overdueState(now);
   const decision = overdueDecision({

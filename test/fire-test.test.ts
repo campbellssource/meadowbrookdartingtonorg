@@ -345,6 +345,7 @@ describe('the daily job', () => {
     const sent: Email[] = []; let emailedAt: Date | null = null; const marks: boolean[] = [];
     const deps = {
       unsyncedTests: async () => [sample()],
+      claimSheetSync: async () => true,
       appendResponse: async () => undefined,
       markSheet: async (_: string, ok: boolean) => { marks.push(ok); },
       lastTest: async () => sample({ at: new Date('2026-12-01T10:00:00Z') }),
@@ -361,6 +362,64 @@ describe('the daily job', () => {
     assert.equal(sent[0].to, 'hs@x');
     const again = await runDaily({ ...deps, unsyncedTests: async () => [] }, 'https://x');
     assert.equal(again.overdue.sent, false);
+  });
+});
+
+describe('review fixes', () => {
+  const daily = (over: Record<string, unknown> = {}) => {
+    const sent: Email[] = []; const appended: string[] = [];
+    const deps = {
+      unsyncedTests: async () => [sample()],
+      claimSheetSync: async () => true,
+      appendResponse: async (id: string) => { appended.push(id); },
+      markSheet: async () => undefined,
+      lastTest: async () => sample({ at: new Date('2026-12-01T10:00:00Z') }),
+      overdueState: async () => ({ watchingSince: new Date('2026-11-01'), lastEmailAt: null }),
+      markOverdueEmailed: async () => undefined,
+      getSettings: async () => ({ panelCode: null, alertEmail: 'hs@x', overdueDays: 8 }),
+      send: async (e: Email) => { sent.push(e); },
+      now: () => new Date('2026-12-10T08:00:00Z'),
+      ...over,
+    };
+    return { deps, sent, appended };
+  };
+
+  test('the daily job skips a test whose lease someone else holds', async () => {
+    const { deps, appended } = daily({ claimSheetSync: async () => false });
+    const r = await runDaily(deps, 'https://x');
+    assert.equal(appended.length, 0);
+    assert.equal(r.synced, 0);
+    assert.equal(r.syncFailed, 0);
+  });
+
+  test('unreadable Settings still sends the overdue email, to the default, and tells it@', async () => {
+    const { deps, sent } = daily({ getSettings: async () => { throw new Error('403'); } });
+    const r = await runDaily(deps, 'https://x');
+    assert.ok(r.overdue.sent);
+    assert.ok(sent.some((e) => e.to === 'it@meadowbrookdartington.org' && /Settings/.test(e.subject)));
+    assert.ok(sent.some((e) => e.to === 'healthandsafety@meadowbrookdartington.org'));
+  });
+
+  test('a failed link email alerts it@ and is rethrown', async () => {
+    const sent: Email[] = [];
+    const deps = {
+      getTesters: async () => [{ email: 'ext@example.com', name: 'E', organisation: 'Other', active: true }],
+      recordLink: async () => undefined,
+      send: async (e: Email) => { if (e.to === 'ext@example.com') throw new Error('brevo down'); sent.push(e); },
+    };
+    await assert.rejects(requestLink(deps, 'ext@example.com', 'https://x'), /brevo down/);
+    assert.equal(sent[0].to, 'it@meadowbrookdartington.org');
+  });
+
+  test('no cookie is "signed out" even with no secret set', async () => {
+    const before = process.env.BOOKING_MAGIC_LINK_SECRET;
+    delete process.env.BOOKING_MAGIC_LINK_SECRET;
+    try {
+      assert.equal(verifyAdmin(undefined), null);
+      assert.equal(verifySession(undefined, []), null);
+    } finally {
+      if (before !== undefined) process.env.BOOKING_MAGIC_LINK_SECRET = before;
+    }
   });
 });
 

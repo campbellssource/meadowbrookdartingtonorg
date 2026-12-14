@@ -350,6 +350,9 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
   .fa-problem { padding: 12px 14px; border-radius: 10px; background: #FCECE7; }
   .fa-h2 { font-size: 22px; margin: 32px 0 14px; }
   .fa-form { display: flex; flex-direction: column; gap: 18px; }
+  /* Author display rules beat the browser's [hidden]; this puts it back for every
+     element here, so a hidden form (after a successful submit) really is gone. */
+  [hidden] { display: none !important; }
   .fa-field { display: flex; flex-direction: column; gap: 6px; }
   .fa-yn { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 10px; }
   .fa-yn legend { margin-bottom: 8px; line-height: 1.4; }
