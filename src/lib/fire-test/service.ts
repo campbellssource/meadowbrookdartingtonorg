@@ -133,7 +133,8 @@ export interface DailyDeps {
   claimSheetSync(id: string): Promise<boolean>;
   appendResponse(id: string, row: string[]): Promise<unknown>;
   markSheet(id: string, ok: boolean, error?: string | null): Promise<void>;
-  lastTest(): Promise<FireTest | null>;
+  /** Newest first, up to five: the reminder lists them, and the first is the last test. */
+  recentTests(): Promise<FireTest[]>;
   overdueState(now: Date): Promise<{ watchingSince: Date; lastEmailAt: Date | null }>;
   /** Expiring send lease (`store.ts`): false if another run holds it or already sent. */
   claimOverdueEmail(seen: Date | null, now: Date): Promise<boolean>;
@@ -185,7 +186,8 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
       '', `Error: ${err instanceof Error ? err.message : String(err)}`,
     ], TAG));
   }
-  const last = await deps.lastTest();
+  const recent = await deps.recentTests();
+  const last = recent[0] ?? null;
   const state = await deps.overdueState(now);
   const decision = overdueDecision({
     now, lastTestAt: last?.at ?? null, watchingSince: state.watchingSince,
@@ -195,7 +197,7 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
   if (decision.send && await deps.claimOverdueEmail(state.lastEmailAt, now)) {
     // lastEmailAt moves only below, once the email has gone (see claimOverdueEmail).
     try {
-      await deps.send(overdueEmail(settings.alertEmail, decision.daysSince, last, pageUrl));
+      await deps.send(overdueEmail(settings.alertEmail, decision.daysSince, recent, pageUrl));
       sent = true;
     } catch (err) {
       console.error('fire-test: overdue email failed', err);

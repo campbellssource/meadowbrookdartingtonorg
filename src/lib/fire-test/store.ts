@@ -88,11 +88,6 @@ export async function recentTests(limit = 60): Promise<FireTest[]> {
   return snap.docs.map((d) => fromStored(d.data() as StoredTest));
 }
 
-export async function latestTest(): Promise<FireTest | null> {
-  const [latest] = await recentTests(1);
-  return latest ?? null;
-}
-
 /**
  * When each call point was last tested, over the whole log, not just the recent
  * window: "next due" must not forget a point because it has not been tested in a

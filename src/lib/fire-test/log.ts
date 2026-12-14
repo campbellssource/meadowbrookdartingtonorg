@@ -16,12 +16,10 @@ export type Organisation = typeof ORGANISATIONS[number];
 
 export type SignInMethod = 'google' | 'email-link';
 
-/** The four Yes/No checks, in the order the form asks them. */
+/** The Yes/No checks, in the order the form asks them. */
 export const CHECKS = [
   { key: 'callPointOk', label: 'Call point clearly marked, unobstructed and undamaged?' },
   { key: 'alarmSounded', label: 'Did the alarm go off?' },
-  { key: 'silencedReset', label: 'Silenced and reset with the code?' },
-  { key: 'panelNormal', label: 'Panel back to normal (date and time shown, only Supply lit)?' },
 ] as const;
 export type CheckKey = typeof CHECKS[number]['key'];
 
@@ -47,12 +45,12 @@ export interface FireTest {
 export const RESPONSE_HEADERS = [
   'Timestamp', 'Name', 'Email', 'Organisation', 'Sign-in method',
   'Call point no.', 'Call point location', 'Outcome',
-  'Call point OK', 'Alarm went off', 'Silenced and reset', 'Panel back to normal',
+  'Call point OK', 'Alarm went off',
   'Faults', 'Action taken', 'Test ID',
 ] as const;
 /** The Test ID column, used to make a retried append idempotent. */
-export const ID_COLUMN = 'O';
-export const LAST_COLUMN = 'O';
+export const ID_COLUMN = 'M';
+export const LAST_COLUMN = 'M';
 
 const MAX_TEXT = 1000;
 const clean = (v: unknown, max = 200): string =>
@@ -66,12 +64,12 @@ const yesNo = (v: unknown): boolean | null => {
 };
 
 /**
- * Pass if the alarm went off, was silenced and reset, and the panel is back to
- * normal. The call point's condition is deliberately not part of it: a damaged
- * call point with a good test is a Pass with a note (and still emails H&S).
+ * Pass if the alarm went off. The call point's condition is deliberately not part
+ * of it: a damaged call point with a good test is a Pass with a note (and still
+ * emails H&S).
  */
 export function outcomeOf(checks: Record<CheckKey, boolean>): 'Pass' | 'Fail' {
-  return checks.alarmSounded && checks.silencedReset && checks.panelNormal ? 'Pass' : 'Fail';
+  return checks.alarmSounded ? 'Pass' : 'Fail';
 }
 
 export type Validated =
@@ -154,7 +152,6 @@ export function rowFor(t: FireTest): string[] {
     t.via === 'google' ? 'Google' : 'Email link',
     t.callPointNo, text(t.callPointLocation), t.outcome,
     yn(t.checks.callPointOk), yn(t.checks.alarmSounded),
-    yn(t.checks.silencedReset), yn(t.checks.panelNormal),
     text(t.faults), text(t.actionTaken), t.id,
   ];
 }

@@ -11,26 +11,18 @@ beforeYouStart: >-
 steps:
   - title: Get the key
     body: It's stuck magnetically to the side of the alarm panel.
-  - title: Go to the call point
+  - title: Go to the call point and use the key
     body: >-
-      Go to the call point you're testing (next due is shown above). Insert the
-      key into the two small holes underneath. The front panel slides down and
-      the alarm goes off.
-  - title: Close the call point
-    body: Push the panel back up.
-  - title: Silence the buzzer
-    body: >-
-      Go back to the alarm panel and press **Silence buzzer**. It asks for the
-      code: **{code}**.
-  - title: Reset
-    body: 'Press **Reset** and enter the code again: **{code}**.'
-  - title: Check it's back to normal
-    body: The screen shows the date and time and only the **Supply** light is on.
+      Go to the call point that's due (shown above). Insert the key into the
+      holes underneath to make the panel pop open. The alarm should start after a
+      few beeps.
+  - title: Slide the panel shut
+    body: This **does not** stop the alarm.
+  - title: Back at the control panel
+    body: 'Press **Reset**, then enter the code: **{code}**.'
   - title: Put the key back
     body: Put the key back on the side of the panel, then record the test below.
-passCriteria: >-
-  The alarm went off, was silenced and reset, and the panel is back to normal
-  (date and time, only Supply lit).
+passCriteria: the alarm went off when you opened the call point.
 ifProblem: >-
   If the alarm couldn't be activated, or anything else went wrong, record it
   below (that alerts the H&S team automatically) and email

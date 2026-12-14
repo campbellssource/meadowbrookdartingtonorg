@@ -87,6 +87,11 @@ const videoKind = /^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//.test(video
   : /^\/[\w\-./]+\.(mp4|webm)$/.test(video) ? 'file' : null;
 const prefillOrg = who && (ORGANISATIONS as readonly string[]).includes(who.org) ? who.org : (who?.org ? 'Other' : 'DRA');
 const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*/, '') : '';
+// Name and organisation come from sign-in: Google gives the name and @meadowbrookdartington.org
+// means DRA; an email-link tester's come from their Testers row. When both are known
+// the form just shows them, with a Change button, so most people only answer the checks.
+const meOrg = prefillOrg === 'Other' ? prefillOther : prefillOrg;
+const meKnown = !!(who?.name && meOrg);
 ---
 
 <Layout title="Fire alarm test" description="Weekly fire alarm test log for Meadowbrook." noindex={true}>
@@ -170,6 +175,13 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
 
           <h2 class="fa-h2">Record the test</h2>
           <form id="fa-form" class="fa-form" novalidate>
+            {meKnown && (
+              <div class="fa-me" id="fa-me">
+                <span>Recording as <strong>{who.name}</strong>, {meOrg}</span>
+                <button type="button" id="fa-me-change" class="fa-link-btn">Change</button>
+              </div>
+            )}
+            <div id="fa-me-fields" class="fa-me-fields" hidden={meKnown}>
             <div class="fa-field">
               <label for="fa-name">Your name</label>
               <input id="fa-name" name="name" required value={who.name} autocomplete="name" />
@@ -182,6 +194,7 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
               </select>
               <input id="fa-org-other" name="organisationOther" placeholder="Which organisation?" value={prefillOther} hidden={prefillOrg !== 'Other'} />
               <p class="fa-err" tabindex="-1" data-for="organisation" hidden></p>
+            </div>
             </div>
             <div class="fa-field">
               <label for="fa-cp">Call point</label>
@@ -226,7 +239,10 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
               {recent.map((r) => (
                 <li>
                   <span class={`fa-pill fa-out-${r.outcome.toLowerCase()}`}>{r.outcome}</span>
-                  <span><strong>{r.callPoint}</strong><br /><span class="fa-sub">{r.when} · {r.name ? `${r.name}, ` : ''}{r.organisation}</span></span>
+                  <span>
+                    <span class="fa-tester">{r.name ? <><strong>{r.name}</strong>, {r.organisation}</> : <strong>{r.organisation}</strong>}</span><br />
+                    {r.callPoint}<br /><span class="fa-sub">{r.when}</span>
+                  </span>
                 </li>
               ))}
             </ul>
@@ -276,6 +292,16 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
   const orgOther = document.getElementById('fa-org-other') as HTMLInputElement | null;
   org?.addEventListener('change', () => { if (orgOther) orgOther.hidden = org.value !== 'Other'; });
 
+  const showMe = () => {
+    document.getElementById('fa-me')?.remove();
+    const f = document.getElementById('fa-me-fields');
+    if (f) f.hidden = false;
+  };
+  document.getElementById('fa-me-change')?.addEventListener('click', () => {
+    showMe();
+    (document.getElementById('fa-name') as HTMLInputElement | null)?.focus();
+  });
+
   const form = document.getElementById('fa-form') as HTMLFormElement | null;
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -304,6 +330,7 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
       return;
     }
     if (data.errors) {
+      if (data.errors.name || data.errors.organisation) showMe();
       let first: HTMLElement | null = null;
       for (const [k, v] of Object.entries(data.errors as Record<string, string>)) {
         const p = form.querySelector<HTMLElement>(`.fa-err[data-for="${k}"]`);
@@ -357,6 +384,9 @@ const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*
   .fa-problem { padding: 12px 14px; border-radius: 10px; background: #FCECE7; }
   .fa-h2 { font-size: 22px; margin: 32px 0 14px; }
   .fa-form { display: flex; flex-direction: column; gap: 18px; }
+  .fa-me { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--bone); padding: 12px 14px; border-radius: 10px; font-size: 16px; }
+  .fa-me-fields { display: flex; flex-direction: column; gap: 18px; }
+  .fa-tester { font-size: 16px; }
   /* Author display rules beat the browser's [hidden]; this puts it back for every
      element here, so a hidden form (after a successful submit) really is gone. */
   [hidden] { display: none !important; }

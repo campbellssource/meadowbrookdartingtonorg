@@ -13,7 +13,7 @@ import { canonicalOrigin } from '../../../../lib/booking/env.ts';
 import { send } from '../../../../lib/booking/email.ts';
 import { appendResponse, getSettings } from '../../../../lib/fire-test/sheet.ts';
 import {
-  claimOverdueEmail, claimSheetSync, latestTest, markOverdueEmailed, markSheet, overdueState,
+  claimOverdueEmail, claimSheetSync, markOverdueEmailed, recentTests, markSheet, overdueState,
   releaseOverdueEmail, unsyncedTests,
 } from '../../../../lib/fire-test/store.ts';
 import { runDaily } from '../../../../lib/fire-test/service.ts';
@@ -29,7 +29,7 @@ const handler: APIRoute = async ({ request, url }) => {
   try {
     const report = await runDaily({
       unsyncedTests: () => unsyncedTests(), claimSheetSync: (id: string) => claimSheetSync(id), appendResponse, markSheet,
-      lastTest: latestTest, overdueState, claimOverdueEmail, markOverdueEmailed, releaseOverdueEmail,
+      recentTests: () => recentTests(5), overdueState, claimOverdueEmail, markOverdueEmailed, releaseOverdueEmail,
       getSettings, send,
       now: () => new Date(),
     }, `${canonicalOrigin(url.origin)}/fire-alarm-test`);

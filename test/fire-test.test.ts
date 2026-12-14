@@ -14,6 +14,7 @@ import { signSession as signAdmin, verifySession as verifyAdmin, ADMIN_COOKIE } 
 import { parseTesters, parseSettings, withTimeout } from '../src/lib/fire-test/sheet.ts';
 import { submitTest, requestLink, runDaily, SAME_ANSWER } from '../src/lib/fire-test/service.ts';
 import type { Email } from '../src/lib/booking/email.ts';
+import { faultEmail, overdueEmail } from '../src/lib/fire-test/email.ts';
 
 let prev: string | undefined; let prevList: string | undefined;
 before(() => {
@@ -35,7 +36,7 @@ const CPS: CallPoint[] = [
 
 const good = {
   name: 'Sam Tester', organisation: 'DRA', callPoint: '12',
-  callPointOk: 'yes', alarmSounded: 'yes', silencedReset: 'yes', panelNormal: 'yes',
+  callPointOk: 'yes', alarmSounded: 'yes',
 };
 
 const testers: Tester[] = [
@@ -55,7 +56,7 @@ describe('the form', () => {
   test('every field is required', () => {
     const v = validateForm({}, CPS);
     assert.ok(!v.ok);
-    for (const k of ['name', 'organisation', 'callPoint', 'callPointOk', 'alarmSounded', 'silencedReset', 'panelNormal']) {
+    for (const k of ['name', 'organisation', 'callPoint', 'callPointOk', 'alarmSounded']) {
       assert.ok(v.errors[k], `${k} should be required`);
     }
   });
@@ -93,18 +94,17 @@ describe('the form', () => {
     assert.ok(!('email' in v.test) && !('at' in v.test) && !('via' in v.test));
   });
 
-  test('outcome needs all three of sounded, silenced and normal', () => {
-    const all = { callPointOk: true, alarmSounded: true, silencedReset: true, panelNormal: true };
-    assert.equal(outcomeOf(all), 'Pass');
-    assert.equal(outcomeOf({ ...all, silencedReset: false }), 'Fail');
-    assert.equal(outcomeOf({ ...all, panelNormal: false }), 'Fail');
+  test('outcome is Pass if the alarm went off; a damaged call point alone is not a Fail', () => {
+    assert.equal(outcomeOf({ callPointOk: true, alarmSounded: true }), 'Pass');
+    assert.equal(outcomeOf({ callPointOk: false, alarmSounded: true }), 'Pass');
+    assert.equal(outcomeOf({ callPointOk: true, alarmSounded: false }), 'Fail');
   });
 });
 
 const sample = (over: Partial<FireTest> = {}): FireTest => ({
   id: 'id-1', at: new Date('2026-12-18T10:02:00Z'), email: 'sam@meadowbrookdartington.org', via: 'google',
   name: 'Sam', organisation: 'DRA', callPointNo: '12', callPointLocation: 'Pool side fire exit',
-  checks: { callPointOk: true, alarmSounded: true, silencedReset: true, panelNormal: true },
+  checks: { callPointOk: true, alarmSounded: true },
   faults: '', actionTaken: '', outcome: 'Pass', fault: false, ...over,
 });
 
@@ -321,7 +321,7 @@ describe('submitting', () => {
     const { deps, sent } = make({ append: async () => { appendCalledAfterEmail = emailed; throw new Error('timed out'); } });
     const send = deps.send;
     deps.send = async (e: Email) => { if (e.to === 'hs@x') emailed = true; await send(e); };
-    const r = await submitTest(deps, who, { ...good, panelNormal: 'no', faults: 'Fault light on' }, CPS, { alertEmail: 'hs@x' });
+    const r = await submitTest(deps, who, { ...good, alarmSounded: 'no', faults: 'Fault light on' }, CPS, { alertEmail: 'hs@x' });
     assert.ok(r.ok && r.emailedHs);
     assert.ok(appendCalledAfterEmail, 'fault email goes before the sheet append');
     assert.ok(sent.some((e) => e.to === 'hs@x'));
@@ -329,7 +329,7 @@ describe('submitting', () => {
 
   test('a No emails H&S', async () => {
     const { deps, sent } = make();
-    const r = await submitTest(deps, who, { ...good, panelNormal: 'no', faults: 'Fault light on' }, CPS, { alertEmail: 'hs@x' });
+    const r = await submitTest(deps, who, { ...good, alarmSounded: 'no', faults: 'Fault light on' }, CPS, { alertEmail: 'hs@x' });
     assert.ok(r.ok && r.emailedHs);
     assert.equal(sent[0].to, 'hs@x');
     assert.match(sent[0].subject, /FAILED/);
@@ -359,7 +359,7 @@ describe('the daily job', () => {
       claimSheetSync: async () => true,
       appendResponse: async () => undefined,
       markSheet: async (_: string, ok: boolean) => { marks.push(ok); },
-      lastTest: async () => sample({ at: new Date('2026-12-01T10:00:00Z') }),
+      recentTests: async () => [sample({ at: new Date('2026-12-01T10:00:00Z') })],
       overdueState: async () => ({ watchingSince: new Date('2026-11-01'), lastEmailAt: emailedAt }),
       claimOverdueEmail: async (seen: Date | null) => (seen?.getTime() ?? null) === (emailedAt?.getTime() ?? null),
       markOverdueEmailed: async (d: Date) => { emailedAt = d; },
@@ -386,7 +386,7 @@ describe('review fixes', () => {
       claimSheetSync: async () => true,
       appendResponse: async (id: string) => { appended.push(id); },
       markSheet: async () => undefined,
-      lastTest: async () => sample({ at: new Date('2026-12-01T10:00:00Z') }),
+      recentTests: async () => [sample({ at: new Date('2026-12-01T10:00:00Z') })],
       overdueState: async () => ({ watchingSince: new Date('2026-11-01'), lastEmailAt: null }),
       claimOverdueEmail: async () => true,
       markOverdueEmailed: async () => undefined,
@@ -477,6 +477,28 @@ describe('review fixes', () => {
     } finally {
       if (before !== undefined) process.env.BOOKING_MAGIC_LINK_SECRET = before;
     }
+  });
+});
+
+describe('reminder email', () => {
+  test('lists the last tests, names first, and links to the page', () => {
+    const tests = [
+      sample({ name: 'Ada Tester', organisation: 'Things Happen Here', at: new Date('2026-12-04T10:00:00Z') }),
+      sample({ name: 'Bo Smith', outcome: 'Fail', at: new Date('2026-11-27T10:00:00Z') }),
+    ];
+    const e = overdueEmail('hs@x', 10, tests, 'https://x/fire-alarm-test');
+    assert.match(e.text, /The last 2 tests:/);
+    assert.match(e.text, /- Ada Tester \(Things Happen Here\) — call point/);
+    assert.match(e.text, /Bo Smith .*: Fail/);
+    assert.match(e.html, /<strong style="font-size:16px;">Ada Tester<\/strong>/);
+    assert.match(e.html, /href="https:\/\/x\/fire-alarm-test"/);
+    assert.match(overdueEmail('hs@x', 10, [], 'https://x').text, /No test has been logged/);
+  });
+
+  test('the fault email leads with who tested', () => {
+    const e = faultEmail(sample({ name: 'Ada Tester', outcome: 'Fail', fault: true }), 'hs@x');
+    assert.match(e.subject, /Ada Tester/);
+    assert.match(e.html, /Tested by <strong>Ada Tester<\/strong>/);
   });
 });
 
