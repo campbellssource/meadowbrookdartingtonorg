@@ -30,6 +30,13 @@ describe('PR previews stay away from production data and money', () => {
     assert.doesNotMatch(preview, /GIFT_AID_SHEETS_IMPERSONATE_SA/);
   });
 
+  test('fire alarm tests go to the test sheet, never the real log', () => {
+    assert.match(preview, /FIRE_TEST_SHEET_ID=1OQuRVldZLcY6jZbhwcodYgrRViGU5JYlbkWxeO94XG0/);
+    assert.ok(!preview.includes('1LqxAIZDXyrablZvO-OeiZLeoFh0FRhvGX6PQ2DfVFlI'), 'the real fire alarm log');
+    assert.doesNotMatch(preview, /FIRE_TEST_SHEETS_IMPERSONATE_SA/);
+    assert.match(deploy, /FIRE_TEST_SHEET_ID=1LqxAIZDXyrablZvO-OeiZLeoFh0FRhvGX6PQ2DfVFlI/);
+  });
+
   test('previews cannot send email', () => {
     assert.doesNotMatch(preview, /BREVO_API_KEY/);
   });

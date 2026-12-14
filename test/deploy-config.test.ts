@@ -28,6 +28,9 @@ const sources = [
   ...walk('src/pages/api/donate'),
   ...walk('src/pages/api/gift-aid'),
   'src/pages/api/donate.ts',
+  ...walk('src/lib/fire-test'),
+  ...walk('src/pages/api/fire-test'),
+  ...walk('src/pages/fire-alarm-test'),
   'src/components/BookingWidget.astro',
 ];
 
@@ -84,6 +87,11 @@ describe('the deploy supplies what the code reads', () => {
     // The Cloud Run runtime SA has no roles on meadowbrook-booking and the room
     // calendars are shared with booking-app, so unset means every read fails.
     assert.match(workflow, /BOOKING_IMPERSONATE_SA=booking-app@meadowbrook-booking/);
+  });
+
+  test('the fire test sheet is reached through its own service account in production', () => {
+    // Unset falls back to the runtime identity, which is only shared on the preview test sheet.
+    assert.match(workflow, /FIRE_TEST_SHEETS_IMPERSONATE_SA=fire-test-sheets@meadowbrook-booking/);
   });
 
   test('the dev-only escape hatches are never deployed', () => {

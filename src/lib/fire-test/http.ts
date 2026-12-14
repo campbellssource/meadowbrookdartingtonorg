@@ -1,0 +1,37 @@
+// Small shared bits for the fire-test routes.
+
+import type { AstroCookies } from 'astro';
+import { ADMIN_HEADERS } from '../booking/admin-auth.ts';
+import { FIRETEST_COOKIE, verifySession } from './auth.ts';
+import type { Identity } from './auth.ts';
+import { getTesters } from './sheet.ts';
+
+export const json = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), {
+    status, headers: { 'Content-Type': 'application/json', ...ADMIN_HEADERS },
+  });
+
+/** JSON only: a cross-site form cannot send it without a CORS preflight. */
+export async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+  if (!(request.headers.get('content-type') ?? '').startsWith('application/json')) return null;
+  try {
+    const b = await request.json();
+    return b && typeof b === 'object' ? b as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+/**
+ * The signed-in person, re-checked against the Testers tab as it is now.
+ * If the tab cannot be read, Workspace users still get in (the tab is only the
+ * external allowlist) and external users do not: failing closed for the
+ * people the check exists for.
+ */
+export async function currentIdentity(cookies: AstroCookies): Promise<Identity | null> {
+  const cookie = cookies.get(FIRETEST_COOKIE)?.value;
+  if (!cookie) return null;
+  let testers: Awaited<ReturnType<typeof getTesters>> = [];
+  try { testers = await getTesters(); } catch (err) {
+    console.error('fire-test: could not read Testers', err instanceof Error ? err.message : String(err));
+  }
+  return verifySession(cookie, testers);
+}

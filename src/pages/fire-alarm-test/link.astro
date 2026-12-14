@@ -1,0 +1,62 @@
+---
+// /fire-alarm-test/link?t=… — where the emailed link lands.
+//
+// Deliberately does nothing on GET but show a button. Mail security scanners
+// fetch links before people click them, and a single-use link spent by a scanner
+// is a tester locked out on a Friday. The button POSTs the token.
+
+import Layout from '../../layouts/Layout.astro';
+import { ADMIN_HEADERS } from '../../lib/booking/admin-auth.ts';
+
+export const prerender = false;
+// The token is in the URL: no-referrer keeps it out of anything the page loads.
+for (const [k, v] of Object.entries(ADMIN_HEADERS)) Astro.response.headers.set(k, v);
+const token = Astro.url.searchParams.get('t') ?? '';
+---
+
+<Layout title="Fire alarm test" description="Weekly fire alarm test log for Meadowbrook." noindex={true}>
+  <section class="mw-zone-hero" style="padding-bottom: var(--space-5);">
+    <div class="mw-wrap" style="max-width: 560px;">
+      <span class="mw-eyebrow">Fire alarm test</span>
+      <h1>Sign in.</h1>
+    </div>
+  </section>
+  <section class="mw-sect" style="background: var(--bg-elevated); padding-top: var(--space-5);">
+    <div class="mw-wrap" style="max-width: 560px;">
+      <div class="fa-card">
+        {token ? (
+          <>
+            <button id="fa-go" data-t={token} class="mw-btn mw-btn-primary mw-btn-lg" type="button">Continue to the fire alarm test</button>
+            <p class="fa-deny" id="fa-err" hidden></p>
+          </>
+        ) : (
+          <p>This link is incomplete. <a href="/fire-alarm-test">Ask for a new one</a>.</p>
+        )}
+      </div>
+    </div>
+  </section>
+</Layout>
+
+<script>
+  const go = document.getElementById('fa-go') as HTMLButtonElement | null;
+  go?.addEventListener('click', async () => {
+    go.disabled = true;
+    const res = await fetch('/api/fire-test/consume', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ t: go.dataset.t }),
+    }).catch(() => null);
+    if (res?.ok) { location.replace('/fire-alarm-test'); return; }
+    const err = document.getElementById('fa-err')!;
+    const data = res ? await res.json().catch(() => ({})) : {};
+    err.innerHTML = '';
+    err.append(data.error ?? 'Something went wrong. ', Object.assign(document.createElement('a'), { href: '/fire-alarm-test', textContent: 'Ask for a new link' }));
+    err.hidden = false;
+    go.hidden = true;
+  });
+</script>
+
+<style>
+  .fa-card { background: var(--bone); border-radius: var(--r-lg); padding: 22px; }
+  .fa-deny { margin: 16px 0 0; padding: 12px 14px; border-radius: 10px; background: #FCECE7; color: #8A2C0D; font-weight: 600; font-size: 14px; }
+  .fa-deny a { color: inherit; margin-left: 4px; }
+</style>

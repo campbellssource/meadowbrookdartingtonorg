@@ -1,0 +1,370 @@
+---
+// /fire-alarm-test — the weekly fire alarm test log (spec/fire-alarm-test).
+//
+// Signed out: what this is, and two ways in. Nothing else -- no steps, video,
+// code or history -- because the signed-in view carries the alarm panel code.
+// Signed in: the code (from the sheet, never from this repo), video, steps,
+// next call point due, last 5 tests and the form.
+
+import Layout from '../../layouts/Layout.astro';
+import { randomUUID } from 'node:crypto';
+import { ADMIN_HEADERS, devLoginAllowed } from '../../lib/booking/admin-auth.ts';
+import { env } from '../../lib/booking/env.ts';
+import {
+  FIRETEST_COOKIE, FIRETEST_PATH, FIRETEST_STATE_COOKIE, WORKSPACE_DOMAIN,
+} from '../../lib/fire-test/auth.ts';
+import { currentIdentity } from '../../lib/fire-test/http.ts';
+import { getContent } from '../../lib/fire-test/content.ts';
+import { getSettings } from '../../lib/fire-test/sheet.ts';
+import { recentTests } from '../../lib/fire-test/store.ts';
+import { CHECKS, ORGANISATIONS, fillCode, nextDue, recentFor } from '../../lib/fire-test/log.ts';
+import type { RecentRow } from '../../lib/fire-test/log.ts';
+
+export const prerender = false;
+// no-store, private, no-referrer, noindex: the signed-in HTML must never be cached.
+for (const [k, v] of Object.entries(ADMIN_HEADERS)) Astro.response.headers.set(k, v);
+
+const content = await getContent();
+const who = await currentIdentity(Astro.cookies);
+if (!who && Astro.cookies.get(FIRETEST_COOKIE)) Astro.cookies.delete(FIRETEST_COOKIE, { path: '/' });
+
+// --- Signed out ---------------------------------------------------------
+const clientId = env('BOOKING_ADMIN_OAUTH_CLIENT_ID');
+let googleUrl: string | null = null;
+if (!who && clientId) {
+  const state = randomUUID();
+  Astro.cookies.set(FIRETEST_STATE_COOKIE, state, {
+    httpOnly: true, sameSite: 'lax', path: FIRETEST_PATH,
+    secure: Astro.url.protocol === 'https:', maxAge: 600,
+  });
+  googleUrl = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: new URL(`${FIRETEST_PATH}/auth/callback`, Astro.url.origin).toString(),
+    response_type: 'code', scope: 'openid email profile', hd: WORKSPACE_DOMAIN,
+    prompt: 'select_account', state,
+  }).toString();
+}
+const denied = Astro.url.searchParams.get('denied');
+const DENIED: Record<string, string> = {
+  'not-workspace': `That Google account isn't a @${WORKSPACE_DOMAIN} one. If you test on behalf of another organisation, use "Email me a link" instead.`,
+  state: 'That sign-in did not start in this browser, or it took too long. Please try again.',
+  config: 'Google sign-in is not set up on this site yet. Use "Email me a link".',
+};
+const dev = !who && devLoginAllowed();
+
+// --- Signed in ------------------------------------------------------------
+let panelCode: string | null = null;
+let sheetProblem = false;
+let recent: RecentRow[] = [];
+let due: ReturnType<typeof nextDue> = null;
+let historyProblem = false;
+if (who) {
+  try { panelCode = (await getSettings()).panelCode; } catch (err) {
+    sheetProblem = true;
+    console.error('fire-test: could not read Settings', err instanceof Error ? err.message : String(err));
+  }
+  try {
+    const history = await recentTests();
+    recent = recentFor(history, who.isWorkspace);
+    due = nextDue(content.callPoints, history);
+  } catch (err) {
+    historyProblem = true;
+    due = content.callPoints[0] ?? null;
+    console.error('fire-test: could not read history', err instanceof Error ? err.message : String(err));
+  }
+}
+
+const esc = (s: string): string => s
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** Escaped text with **bold** -- the only markup Keystatic step text gets. */
+const rich = (s: string): string => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+
+const video = content.videoUrl.trim();
+const videoKind = /^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//.test(video) ? 'embed'
+  : /^\/[\w\-./]+\.(mp4|webm)$/.test(video) ? 'file' : null;
+const prefillOrg = who && (ORGANISATIONS as readonly string[]).includes(who.org) ? who.org : (who?.org ? 'Other' : 'DRA');
+const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*/, '') : '';
+---
+
+<Layout title="Fire alarm test" description="Weekly fire alarm test log for Meadowbrook." noindex={true}>
+  <section class="mw-zone-hero fa-hero">
+    <div class="mw-wrap fa-wrap">
+      <span class="mw-eyebrow">Weekly test: {content.testDay}</span>
+      <h1>Fire alarm test.</h1>
+    </div>
+  </section>
+
+  <section class="mw-sect fa-sect">
+    <div class="mw-wrap fa-wrap">
+      {!who && (
+        <div class="fa-card">
+          <p class="fa-lead">{content.intro}</p>
+          {denied && <p class="fa-deny">{DENIED[denied] ?? 'Sign-in failed. Please try again.'}</p>}
+
+          {googleUrl && (
+            <>
+              <a href={googleUrl} class="mw-btn mw-btn-primary mw-btn-lg fa-full">Sign in with Google</a>
+              <p class="fa-note">With a @{WORKSPACE_DOMAIN} account.</p>
+              <div class="fa-or"><span>or</span></div>
+            </>
+          )}
+
+          <form id="fa-link" class="fa-stack" novalidate>
+            <label for="fa-email">Not a Meadowbrook account? We'll email you a link.</label>
+            <input id="fa-email" name="email" type="email" autocomplete="email" inputmode="email" required placeholder="you@example.com" />
+            <button class="mw-btn mw-btn-secondary fa-full" type="submit">Email me a link</button>
+            <p class="fa-msg" id="fa-link-msg" role="status" hidden></p>
+          </form>
+          <p class="fa-note">Only people on the testers list get a link. To be added, ask the H&amp;S team.</p>
+
+          {dev && (
+            <div class="fa-dev">
+              <p class="fa-note"><strong>Local development.</strong> Signs in without Google or email.</p>
+              <input id="fa-dev-email" type="email" placeholder={`someone@${WORKSPACE_DOMAIN} or an Active tester`} />
+              <button class="mw-btn mw-btn-secondary" id="fa-dev-go" type="button">Sign in locally</button>
+              <p class="fa-deny" id="fa-dev-err" hidden></p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {who && (
+        <div id="fa-signed-in">
+          <p class="fa-who">
+            Signed in as <strong>{who.name || who.email}</strong>{who.name ? ` (${who.email})` : ''}.
+            <button type="button" id="fa-signout" class="fa-link-btn">Sign out</button>
+          </p>
+
+          <div class="fa-due">
+            <span class="fa-due-label">Next call point due</span>
+            <span class="fa-due-value">{due ? `${due.no} – ${due.location}` : '—'}</span>
+            {due?.area === 'Pizza Logica' && <span class="fa-due-note">In Pizza Logica's area: let them know before you test.</span>}
+          </div>
+
+          <div class="fa-code" aria-label="Alarm panel code">
+            <span class="fa-code-label">Panel code</span>
+            {panelCode
+              ? <span class="fa-code-value">{panelCode}</span>
+              : <span class="fa-code-missing">{sheetProblem ? "Can't reach the sheet right now. Ask the H&S team for the code." : 'Not set in the sheet yet. Ask the H&S team.'}</span>}
+          </div>
+
+          {content.beforeYouStart && <p class="fa-before">{content.beforeYouStart}</p>}
+
+          {videoKind === 'embed' && (
+            <div class="fa-video"><iframe src={video} title="How to test the fire alarm" loading="lazy" referrerpolicy="no-referrer" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+          )}
+          {videoKind === 'file' && (
+            <div class="fa-video"><video src={video} controls preload="metadata" playsinline></video></div>
+          )}
+
+          <ol class="fa-steps">
+            {content.steps.map((s) => (
+              <li><strong>{s.title}.</strong> <span set:html={rich(fillCode(s.body, panelCode))} /></li>
+            ))}
+          </ol>
+          <p class="fa-pass"><strong>The test has passed if</strong> {content.passCriteria}</p>
+          <p class="fa-problem">{content.ifProblem}</p>
+
+          <h2 class="fa-h2">Record the test</h2>
+          <form id="fa-form" class="fa-form" novalidate>
+            <div class="fa-field">
+              <label for="fa-name">Your name</label>
+              <input id="fa-name" name="name" required value={who.name} autocomplete="name" />
+              <p class="fa-err" data-for="name" hidden></p>
+            </div>
+            <div class="fa-field">
+              <label for="fa-org">Testing on behalf of</label>
+              <select id="fa-org" name="organisation" required>
+                {ORGANISATIONS.map((o) => <option value={o} selected={o === prefillOrg}>{o}</option>)}
+              </select>
+              <input id="fa-org-other" name="organisationOther" placeholder="Which organisation?" value={prefillOther} hidden={prefillOrg !== 'Other'} />
+              <p class="fa-err" data-for="organisation" hidden></p>
+            </div>
+            <div class="fa-field">
+              <label for="fa-cp">Call point</label>
+              <select id="fa-cp" name="callPoint" required>
+                {content.callPoints.map((c) => <option value={c.no} selected={c.no === due?.no}>{c.no} – {c.location}</option>)}
+              </select>
+              <p class="fa-err" data-for="callPoint" hidden></p>
+            </div>
+            {CHECKS.map(({ key, label }) => (
+              <fieldset class="fa-yn">
+                <legend>{label}</legend>
+                <label><input type="radio" name={key} value="yes" required /> Yes</label>
+                <label><input type="radio" name={key} value="no" /> No</label>
+                <p class="fa-err" data-for={key} hidden></p>
+              </fieldset>
+            ))}
+            <div class="fa-field">
+              <label for="fa-faults">Faults / anything unusual <span class="fa-opt" id="fa-faults-req">(required if you answered No)</span></label>
+              <textarea id="fa-faults" name="faults" rows="3" maxlength="1000"></textarea>
+              <p class="fa-err" data-for="faults" hidden></p>
+            </div>
+            <div class="fa-field">
+              <label for="fa-action">Action taken <span class="fa-opt">(optional)</span></label>
+              <textarea id="fa-action" name="actionTaken" rows="2" maxlength="1000"></textarea>
+            </div>
+            <button class="mw-btn mw-btn-primary mw-btn-lg fa-full" type="submit">Record the test</button>
+            <p class="fa-deny" id="fa-form-err" hidden></p>
+          </form>
+
+          <div id="fa-done" class="fa-card" hidden>
+            <h2 class="fa-h2">Test recorded. Thank you.</h2>
+            <p class="fa-alerted" id="fa-alerted" hidden>Because something didn't check out, the H&amp;S team has been emailed with the details.</p>
+            <dl id="fa-recorded" class="fa-dl"></dl>
+            <a href="/fire-alarm-test" class="mw-btn mw-btn-secondary">Done</a>
+          </div>
+
+          <h2 class="fa-h2">Last 5 tests</h2>
+          {historyProblem && <p class="fa-note">Can't load the history right now.</p>}
+          {!historyProblem && recent.length === 0 && <p class="fa-note">No tests logged here yet.</p>}
+          {recent.length > 0 && (
+            <ul class="fa-recent">
+              {recent.map((r) => (
+                <li>
+                  <span class={`fa-pill fa-out-${r.outcome.toLowerCase()}`}>{r.outcome}</span>
+                  <span><strong>{r.callPoint}</strong><br /><span class="fa-sub">{r.when} · {r.name ? `${r.name}, ` : ''}{r.organisation}</span></span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  </section>
+</Layout>
+
+<script>
+  // All posts are JSON: Astro's cross-site check refuses some same-origin form
+  // posts, and JSON cannot be sent cross-origin without a preflight.
+  const post = (url: string, body: unknown) => fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+
+  const linkForm = document.getElementById('fa-link') as HTMLFormElement | null;
+  linkForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('fa-link-msg')!;
+    const email = (document.getElementById('fa-email') as HTMLInputElement).value.trim();
+    const btn = linkForm.querySelector('button')!;
+    btn.disabled = true;
+    const res = await post('/api/fire-test/link', { email }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    msg.textContent = data.message ?? data.error ?? 'Something went wrong. Please try again.';
+    msg.hidden = false;
+    btn.disabled = false;
+  });
+
+  document.getElementById('fa-dev-go')?.addEventListener('click', async () => {
+    const email = (document.getElementById('fa-dev-email') as HTMLInputElement).value;
+    const res = await post('/api/fire-test/dev-login', { email });
+    if (res.ok) { location.reload(); return; }
+    const err = document.getElementById('fa-dev-err')!;
+    err.textContent = (await res.json().catch(() => ({}))).error ?? 'Refused.';
+    err.hidden = false;
+  });
+
+  document.getElementById('fa-signout')?.addEventListener('click', async () => {
+    await post('/api/fire-test/signout', {});
+    location.href = '/fire-alarm-test';
+  });
+
+  const org = document.getElementById('fa-org') as HTMLSelectElement | null;
+  const orgOther = document.getElementById('fa-org-other') as HTMLInputElement | null;
+  org?.addEventListener('change', () => { if (orgOther) orgOther.hidden = org.value !== 'Other'; });
+
+  const form = document.getElementById('fa-form') as HTMLFormElement | null;
+  form?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const formErr = document.getElementById('fa-form-err')!;
+    formErr.hidden = true;
+    form.querySelectorAll<HTMLElement>('.fa-err').forEach((p) => { p.hidden = true; });
+    const body = Object.fromEntries(new FormData(form).entries());
+    const btn = form.querySelector('button[type=submit]') as HTMLButtonElement;
+    btn.disabled = true; btn.textContent = 'Recording…';
+    const res = await post('/api/fire-test/submit', body).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : {};
+    btn.disabled = false; btn.textContent = 'Record the test';
+
+    if (res?.ok && data.ok) {
+      const dl = document.getElementById('fa-recorded')!;
+      dl.replaceChildren(...(data.recorded as [string, string][]).flatMap(([k, v]) => {
+        const dt = document.createElement('dt'); dt.textContent = k;
+        const dd = document.createElement('dd'); dd.textContent = v;
+        return [dt, dd];
+      }));
+      document.getElementById('fa-alerted')!.hidden = !data.emailedHs;
+      form.hidden = true;
+      const done = document.getElementById('fa-done')!;
+      done.hidden = false;
+      done.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    if (data.errors) {
+      let first: HTMLElement | null = null;
+      for (const [k, v] of Object.entries(data.errors as Record<string, string>)) {
+        const p = form.querySelector<HTMLElement>(`.fa-err[data-for="${k}"]`);
+        if (p) { p.textContent = v; p.hidden = false; first ??= p; }
+      }
+      first?.closest('.fa-field, .fa-yn')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    formErr.textContent = data.error ?? 'Could not record the test. Please check your signal and try again.';
+    formErr.hidden = false;
+  });
+</script>
+
+<style>
+  .fa-hero { padding-bottom: var(--space-5); }
+  .fa-sect { background: var(--bg-elevated); padding-top: var(--space-5); }
+  .fa-wrap { max-width: 560px; }
+  .fa-card { background: var(--bone); border-radius: var(--r-lg); padding: 22px; }
+  .fa-lead { font-size: 17px; line-height: 1.55; margin: 0 0 18px; }
+  .fa-note { font-size: 14px; color: var(--fg-soft); line-height: 1.55; margin: 8px 0 0; }
+  .fa-full { width: 100%; justify-content: center; text-align: center; }
+  .fa-or { display: flex; align-items: center; gap: 12px; margin: 20px 0; color: var(--fg-soft); font-size: 14px; }
+  .fa-or::before, .fa-or::after { content: ''; flex: 1; height: 1px; background: var(--paper-deep); }
+  .fa-stack { display: flex; flex-direction: column; gap: 10px; }
+  .fa-stack label, .fa-field > label, .fa-yn legend { font-weight: 600; font-size: 15px; }
+  input, select, textarea { font: inherit; font-size: 16px; padding: 12px; border-radius: 10px;
+    border: 1.5px solid var(--sand); background: #fff; width: 100%; box-sizing: border-box; }
+  .fa-msg { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--paper-deep); font-size: 14px; }
+  .fa-deny { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: #FCECE7; color: #8A2C0D; font-weight: 600; font-size: 14px; }
+  .fa-dev { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--paper-deep); display: flex; flex-direction: column; gap: 10px; }
+
+  .fa-who { font-size: 14px; color: var(--fg-soft); margin: 0 0 16px; }
+  .fa-link-btn { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; margin-left: 6px; }
+  .fa-due, .fa-code { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border-radius: 12px; margin-bottom: 12px; }
+  .fa-due { background: var(--bone); }
+  .fa-code { background: #28201A; color: #fff; }
+  .fa-due-label, .fa-code-label { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.75; }
+  .fa-due-value { font-size: 20px; font-weight: 700; }
+  .fa-due-note { font-size: 14px; margin-top: 4px; }
+  .fa-code-value { font-family: ui-monospace, monospace; font-size: 24px; font-weight: 700; letter-spacing: 0.08em; }
+  .fa-code-missing { font-size: 15px; }
+  .fa-before { font-size: 15px; line-height: 1.55; padding: 12px 14px; border-left: 4px solid var(--sand); background: #fff; border-radius: 6px; }
+  .fa-video { position: relative; aspect-ratio: 16 / 9; margin: 16px 0; border-radius: 12px; overflow: hidden; background: #000; }
+  .fa-video iframe, .fa-video video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .fa-steps { padding-left: 22px; margin: 18px 0; display: flex; flex-direction: column; gap: 12px; font-size: 16px; line-height: 1.55; }
+  .fa-pass, .fa-problem { font-size: 15px; line-height: 1.55; }
+  .fa-problem { padding: 12px 14px; border-radius: 10px; background: #FCECE7; }
+  .fa-h2 { font-size: 22px; margin: 32px 0 14px; }
+  .fa-form { display: flex; flex-direction: column; gap: 18px; }
+  .fa-field { display: flex; flex-direction: column; gap: 6px; }
+  .fa-yn { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 10px; }
+  .fa-yn legend { margin-bottom: 8px; line-height: 1.4; }
+  .fa-yn label { flex: 1; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border: 1.5px solid var(--sand); border-radius: 10px; background: #fff; font-size: 16px; }
+  .fa-yn input { width: auto; }
+  .fa-opt { font-weight: 400; color: var(--fg-soft); font-size: 13px; }
+  .fa-err { margin: 2px 0 0; color: #8A2C0D; font-size: 14px; font-weight: 600; flex-basis: 100%; }
+  .fa-alerted { padding: 12px 14px; border-radius: 10px; background: #FCECE7; font-weight: 600; }
+  .fa-dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; margin: 16px 0 20px; }
+  .fa-dl dt { color: var(--fg-soft); }
+  .fa-dl dd { margin: 0; font-weight: 600; }
+  .fa-recent { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+  .fa-recent li { display: flex; gap: 12px; align-items: flex-start; background: var(--bone); padding: 12px 14px; border-radius: 10px; font-size: 15px; }
+  .fa-sub { font-size: 13px; color: var(--fg-soft); }
+  .fa-pill { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; }
+  .fa-out-pass { background: #E3F0D9; color: #2F5420; }
+  .fa-out-fail { background: #FCECE7; color: #8A2C0D; }
+</style>
