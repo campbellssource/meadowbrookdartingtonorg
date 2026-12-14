@@ -7,7 +7,7 @@ What the code needs that a deploy can't do. Built from `README.md` in this folde
 | | Production | PR previews and local dev |
 |---|---|---|
 | Sheet | **Fire alarm test log** `1LqxAIZD…VFlI` | **Fire alarm test log (PREVIEW TEST, not the real log)** `1OQuRVld…94XG0` |
-| Sheets identity | `fire-test-sheets@meadowbrook-booking` (impersonated) | `site-preview-runtime` (shared on the test sheet and its `Responses` protection) |
+| Sheets identity | `fire-test-sheets@meadowbrook-booking` (impersonated) | previews: `site-preview-runtime`; local: `booking-app` (both shared on the test sheet and its `Responses` protection) |
 | Firestore | default database, via `booking-app` | `preview` database |
 | Email | Brevo | none on previews; `console` locally |
 
@@ -53,8 +53,13 @@ gcloud iam service-accounts add-iam-policy-binding \
   --role=roles/iam.serviceAccountTokenCreator
 ```
 
-Your own account needs the same role on it to run locally against the real sheet (normally you
-use the test sheet locally, through your own ADC).
+Locally, use the test sheet, not this account. Google blocks the Sheets scope for gcloud's own
+sign-in (`gcloud auth application-default login --scopes=...spreadsheets` says "This app is
+blocked"), so plain ADC can't reach Sheets. Instead set
+`FIRE_TEST_SHEETS_IMPERSONATE_SA=booking-app@meadowbrook-booking.iam.gserviceaccount.com` in your
+`.env`: you can already impersonate it for Firestore. It needs Editor on the test sheet and a
+place in its `Responses` protection (both set up on 2026-12-14; the share expires 2026-12-21, so
+re-share it when you next test locally).
 
 Daily job, 20:00 London. Overdue means 8 full days since the last test, so an evening run is what
 flags a missed Friday on the Saturday (for any Friday test logged before 20:00):
@@ -81,7 +86,10 @@ Same client as `/admin`. Add the authorised redirect URIs:
 PR previews can't sign in (no OAuth client or Brevo key, and dev login is refused in production).
 They show the signed-out page only. Test the signed-in flow locally with
 `BOOKING_ADMIN_DEV_LOGIN=true`, `BOOKING_EMAIL_TRANSPORT=console`,
-`BOOKING_FIRESTORE_DATABASE=preview` and the test sheet's ID as `FIRE_TEST_SHEET_ID`.
+`BOOKING_FIRESTORE_DATABASE=preview`, the test sheet's ID as `FIRE_TEST_SHEET_ID`, and the
+booking-app impersonation above. Run the daily job locally with
+`curl -H "x-cron-secret: $BOOKING_CRON_SECRET" http://localhost:4321/api/fire-test/cron/overdue`
+(GET: a POST without an Origin header is refused as cross-site).
 
 ## Sheet, by hand
 
