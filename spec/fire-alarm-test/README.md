@@ -74,12 +74,15 @@ only, never in this repo.
 
 ## Video and the panel code
 
-**Decided:** the panel code is **not** in the video. It's shown as plain text on the signed-in
-page, read from the `Settings` tab (`panel_code`). Changing the code means editing one cell, not
-reshooting.
+The code is shown as plain text on the signed-in page, read from the `Settings` tab
+(`panel_code`). Changing the code means editing one cell.
 
-- Because the video holds nothing sensitive, no signed URLs. Host it the simple way (a file in
-  `public/` or an unlisted YouTube embed), and show it on the signed-in view.
+- **The video is an unlisted YouTube Short**, linked from Keystatic and shown only on the
+  signed-in view. It shows the code being keyed in at the panel, so it must **never** go in
+  `public/` or anywhere in the repo, and it needs re-filming (or taking down) if the code changes.
+  Keystatic's Video URL takes any YouTube link (Shorts, watch, youtu.be); the page turns it into a
+  `youtube-nocookie.com` embed, portrait for Shorts. A file in `public/` is only for a video
+  that shows no code.
 - The panel code must **never** be committed to this repo: not in this spec, not in Keystatic
   content, not in tests. It lives only in the sheet's `Settings` tab and is rendered server-side
   to a valid session. Responses carrying it are `no-store`.
@@ -95,17 +98,20 @@ Michael's wording, lightly tidied. `{code}` is substituted server-side from `Set
 and is never stored in Keystatic.
 
 1. **Get the key.** It's stuck magnetically to the side of the alarm panel.
-2. **Go to the call point** you're testing (next due is shown above). Insert the key into the two
-   small holes underneath. The front panel slides down and the alarm goes off.
-3. **Close the call point**: push the panel back up.
-4. **Go back to the alarm panel** and press **Silence buzzer**. It asks for the code: **{code}**.
-5. Press **Reset** and enter the code again: **{code}**.
-6. **Check it's back to normal**: the screen shows the date and time and only the **Supply**
-   light is on.
-7. Put the key back on the side of the panel, then record the test below.
+2. **Go to the call point and use the key.** Go to the call point that's due (shown above).
+   Insert the key into the holes underneath to make the panel pop open. The alarm should start
+   after a few beeps.
+3. **Slide the panel shut.** This **does not** stop the alarm.
+4. **Back at the control panel.** Press **Reset**, then enter the code: **{code}**.
+5. **Put the key back** on the side of the panel, then record the test below.
 
-**The test has passed if** the alarm went off, was silenced and reset, and the panel is back to
-normal (date and time, only Supply lit).
+**The test has passed if** the alarm went off when you opened the call point.
+
+**Decided (Michael, December 2026):** the steps and form are kept short so testers actually
+complete them. There is no separate silence step, and no "silenced and reset" or "panel back to
+normal" question. Accepted trade-off: a test where the alarm sounds but the panel won't reset
+is recorded as a Pass with no fault email, unless the tester writes it in Faults (which they are
+told to do, and to email H&S). Revisit if that happens.
 
 **If the alarm couldn't be activated, or anything else went wrong,** record it below (that alerts
 the H&S team automatically) and email healthandsafety@meadowbrookdartington.org.
@@ -146,15 +152,16 @@ Pizza Logica's area: the steps should say to let them know first.
 | Call point | Select, defaults to next due | Yes |
 | Call point clearly marked, unobstructed and undamaged? | Yes / No | Yes |
 | Did the alarm go off? | Yes / No | Yes |
-| Silenced and reset with the code? | Yes / No | Yes |
-| Panel back to normal (date and time shown, only Supply lit)? | Yes / No | Yes |
 | Faults / anything unusual | Text | Required if any answer is No |
 | Action taken | Text | No |
 
+When the name and organisation are both known from sign-in, the form shows them as one line
+("Recording as **Name**, Org") with a Change button, so most testers only answer the two checks.
+
 Server-side validation of all of the above; the client is not trusted for identity or timestamp.
 
-**Outcome** is derived server-side, not asked: **Pass** if the alarm went off, was silenced and
-reset, and the panel is back to normal; otherwise **Fail**. A damaged or obstructed call point
+**Outcome** is derived server-side, not asked: **Pass** if the alarm went off; otherwise
+**Fail**. A damaged or obstructed call point
 with an otherwise good test is a Pass with a note, and still triggers the fault email.
 
 ### Logbook minimum
@@ -204,9 +211,12 @@ sheet is the readable log; Firestore means a Sheets outage or bad permission nev
 
 To `healthandsafety@meadowbrookdartington.org` (from `Settings.alert_email`):
 
-1. **Fault reported**: sent immediately when any check is No. Includes the full entry.
+1. **Fault reported**: sent immediately when any check is No. Includes the full entry, and leads
+   with who tested (name in the subject and the first line).
 2. **Test overdue**: daily Cloud Scheduler job (`/api/fire-test/cron/overdue`, `authoriseCron`).
    If no test for `overdue_days`, send once, then again every 7 days until a test is logged.
+   It lists the last 5 tests (tester's name in bold, organisation, call point, Pass/Fail) and
+   links to the page.
 3. **Magic link** to external testers.
 
 Failures sending any of these → `it@` as for bookings.

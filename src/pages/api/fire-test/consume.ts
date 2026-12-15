@@ -13,12 +13,12 @@ import { json, readJson } from '../../../lib/fire-test/http.ts';
 
 export const prerender = false;
 
-const USED = 'That link has already been used or has expired. Ask for a new one.';
+const USED = 'That link has already been used or has expired.';
 
 export const POST: APIRoute = async ({ request, cookies, url }) => {
   const body = await readJson(request);
   const v = verifyLink(body ? String(body.t ?? '') : null);
-  if (!v.ok) return json({ error: v.reason === 'expired' ? 'That link has expired. Ask for a new one.' : USED }, 403);
+  if (!v.ok) return json({ error: v.reason === 'expired' ? 'That link has expired.' : USED }, 403);
 
   try {
     // Still Active now, not just when the link was sent.

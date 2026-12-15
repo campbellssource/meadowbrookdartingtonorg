@@ -59,6 +59,10 @@ function transport(): Transport {
   );
 }
 
+/** Brevo normally answers in well under a second. A stalled request must not hold
+ *  up the caller's response, e.g. a fire test that is already saved. */
+export const SEND_TIMEOUT_MS = 10_000;
+
 export async function send(email: Email): Promise<void> {
   if (transport() === 'console') {
     console.log(
@@ -74,6 +78,7 @@ export async function send(email: Email): Promise<void> {
 
   const res = await fetch('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
+    signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
     headers: { 'api-key': apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
       sender: email.sender ?? SENDER,

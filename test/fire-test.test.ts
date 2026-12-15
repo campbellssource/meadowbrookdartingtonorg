@@ -529,3 +529,14 @@ test('videoFor turns any YouTube link into a nocookie embed, Shorts portrait', (
   for (const bad of ['', 'http://youtu.be/X7yPj6UgQXw', 'https://evil.com/shorts/X7yPj6UgQXw',
     'https://youtube.com/shorts/short', 'javascript:alert(1)', '/../secret.mp4']) assert.equal(videoFor(bad), null, bad);
 });
+
+import { padTo } from '../src/lib/fire-test/http.ts';
+
+test('padTo waits out the rest of the minimum, and never when it has already passed', async () => {
+  const slept: number[] = [];
+  const sleep = async (ms: number) => { slept.push(ms); };
+  await padTo(1000, 2500, () => 1400, sleep);
+  await padTo(1000, 2500, () => 3600, sleep);
+  await padTo(1000, 2500, () => 3500, sleep);
+  assert.deepEqual(slept, [2100]);
+});

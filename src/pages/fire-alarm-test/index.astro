@@ -224,7 +224,7 @@ const meKnown = !!(who?.name && meOrg);
           </form>
 
           <div id="fa-done" class="fa-card" hidden>
-            <h2 class="fa-h2">Test recorded. Thank you.</h2>
+            <h2 class="fa-h2" id="fa-done-title" tabindex="-1">Test recorded. Thank you.</h2>
             <p class="fa-alerted" id="fa-alerted" hidden>Because something didn't check out, the H&amp;S team has been emailed with the details.</p>
             <dl id="fa-recorded" class="fa-dl"></dl>
             <a href="/fire-alarm-test" class="mw-btn mw-btn-secondary">Done</a>
@@ -326,6 +326,8 @@ const meKnown = !!(who?.name && meOrg);
       const done = document.getElementById('fa-done')!;
       done.hidden = false;
       done.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Focus the heading so screen readers announce that the test was saved.
+      document.getElementById('fa-done-title')!.focus({ preventScroll: true });
       return;
     }
     if (data.errors) {

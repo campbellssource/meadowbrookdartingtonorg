@@ -147,6 +147,25 @@ describe('the console transport is refused in production', () => {
     // chose brevo rather than console.
     await assert.rejects(() => send(confirmationEmail(b)), /BREVO_API_KEY/);
   });
+
+  test('the Brevo request carries a deadline, so a stall cannot hang the caller', async () => {
+    process.env.BOOKING_EMAIL_TRANSPORT = 'brevo';
+    const prevKey = process.env.BREVO_API_KEY;
+    process.env.BREVO_API_KEY = 'test-key';
+    const realFetch = globalThis.fetch;
+    let signal: AbortSignal | undefined;
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      signal = init.signal ?? undefined;
+      return new Response('{}', { status: 201 });
+    }) as typeof fetch;
+    try {
+      await send(confirmationEmail(b));
+      assert.ok(signal instanceof AbortSignal, 'fetch must get an AbortSignal');
+    } finally {
+      globalThis.fetch = realFetch;
+      if (prevKey === undefined) delete process.env.BREVO_API_KEY; else process.env.BREVO_API_KEY = prevKey;
+    }
+  });
 });
 
 describe('user text is escaped in HTML bodies', () => {

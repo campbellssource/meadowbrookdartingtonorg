@@ -35,3 +35,15 @@ export async function currentIdentity(cookies: AstroCookies): Promise<Identity |
   }
   return verifySession(cookie, testers);
 }
+
+/**
+ * Waits until at least `minMs` have passed since `startedAt`. The link route
+ * answers every request after the same minimum, so a listed address (Firestore
+ * plus Brevo) can't be told from an unlisted one (one Testers read) by timing.
+ */
+export async function padTo(startedAt: number, minMs: number,
+  now: () => number = Date.now,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<void> {
+  const left = minMs - (now() - startedAt);
+  if (left > 0) await sleep(left);
+}
