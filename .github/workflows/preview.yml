@@ -124,7 +124,7 @@ jobs:
             --revision-suffix=${{ env.TAG }}-$(echo ${{ github.event.pull_request.head.sha }} | cut -c1-7)-${{ github.run_attempt }} \
             --no-traffic \
             --tag=${{ env.TAG }} \
-            --update-env-vars="^|^PUBLIC_SQUARE_ENVIRONMENT=sandbox|PUBLIC_SQUARE_APPLICATION_ID=sandbox-sq0idb-u2sbtq_SEsLGWHObEJwDgg|PUBLIC_SQUARE_LOCATION_ID=LQA9JF8KM41F2|BOOKING_PROJECT_ID=meadowbrook-booking|BOOKING_FIRESTORE_DATABASE=preview|GIFT_AID_SHEET_ID=10r2WxQTAPvy7zXNRN-9wdGQR3kGXcTAod5ba4A9E5Ng|DONATE_SQUARE_WEBHOOK_URL=${{ steps.hook.outputs.url }}|DONATE_SQUARE_WEBHOOK_SIGNATURE_KEY=${{ steps.hook.outputs.key }}" \
+            --update-env-vars="^|^PUBLIC_SQUARE_ENVIRONMENT=sandbox|PUBLIC_SQUARE_APPLICATION_ID=sandbox-sq0idb-u2sbtq_SEsLGWHObEJwDgg|PUBLIC_SQUARE_LOCATION_ID=LQA9JF8KM41F2|BOOKING_PROJECT_ID=meadowbrook-booking|BOOKING_FIRESTORE_DATABASE=preview|GIFT_AID_SHEET_ID=10r2WxQTAPvy7zXNRN-9wdGQR3kGXcTAod5ba4A9E5Ng|FIRE_TEST_SHEET_ID=1OQuRVldZLcY6jZbhwcodYgrRViGU5JYlbkWxeO94XG0|DONATE_SQUARE_WEBHOOK_URL=${{ steps.hook.outputs.url }}|DONATE_SQUARE_WEBHOOK_SIGNATURE_KEY=${{ steps.hook.outputs.key }}" \
             --update-secrets=SQUARE_ACCESS_TOKEN=PREVIEW_SQUARE_ACCESS_TOKEN:latest \
             --quiet
 

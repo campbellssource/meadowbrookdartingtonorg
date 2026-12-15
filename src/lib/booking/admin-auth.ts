@@ -8,8 +8,8 @@
 // This is the door to every booker's contact details and to refund buttons, so it
 // gets the boring, careful version.
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from './env.ts';
+import { signValue, verifyValue } from './signed.ts';
 
 const SESSION_HOURS = 12;
 export const ADMIN_COOKIE = 'mb_admin';
@@ -64,31 +64,22 @@ function secret(): string {
 
 export function signSession(email: string, now = new Date()): string {
   const exp = Math.floor(now.getTime() / 1000) + SESSION_HOURS * 3600;
-  const body = Buffer.from(JSON.stringify({ email: email.toLowerCase(), exp }), 'utf8').toString('base64url');
-  const sig = createHmac('sha256', secret()).update(body).digest('base64url');
-  return `${body}.${sig}`;
+  return signValue(secret(), { email: email.toLowerCase(), exp });
 }
 
 export function verifySession(
   cookie: string | undefined, now = new Date(), allowed: Allowlist = isAllowed,
 ): string | null {
+  // Before secret(): signed-out visitors have no cookie, and previews have no
+  // secret. That must be "not signed in", not a server error.
   if (!cookie) return null;
-  const dot = cookie.indexOf('.');
-  if (dot <= 0) return null;
-  const body = cookie.slice(0, dot);
-  const provided = Buffer.from(cookie.slice(dot + 1));
-  const expected = Buffer.from(createHmac('sha256', secret()).update(body).digest('base64url'));
-  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) return null;
-
-  try {
-    const { email, exp } = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-    if (!email || !exp || exp * 1000 <= now.getTime()) return null;
-    // Re-checked on every request, not just at sign-in: removing someone from the
-    // allowlist must lock them out immediately, not in twelve hours.
-    return allowed(email) ? String(email).toLowerCase() : null;
-  } catch {
-    return null;
-  }
+  const v = verifyValue<{ email?: string; exp?: number }>(secret(), cookie);
+  if (!v.ok) return null;
+  const { email, exp } = v.payload ?? {};
+  if (!email || !exp || exp * 1000 <= now.getTime()) return null;
+  // Re-checked on every request, not just at sign-in: removing someone from the
+  // allowlist must lock them out immediately, not in twelve hours.
+  return allowed(email) ? String(email).toLowerCase() : null;
 }
 
 export const ADMIN_HEADERS: Record<string, string> = {

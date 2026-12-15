@@ -1,0 +1,54 @@
+intro: >-
+  Record the weekly fire alarm test. Sign in first: the steps, including the
+  alarm panel code, are only shown to Meadowbrook testers.
+testDay: Fridays
+videoUrl: https://youtube.com/shorts/X7yPj6UgQXw
+beforeYouStart: >-
+  The system is not monitored by an outside company, so there's no one to call
+  before testing. Tell anyone in the building that a test is about to happen,
+  and let Pizza Logica know first if you're testing 16 or 21 (they're in their
+  area).
+steps:
+  - title: Get the key
+    body: It's stuck magnetically to the side of the alarm panel.
+  - title: Go to the call point and use the key
+    body: >-
+      Go to the call point that's due (shown above). Insert the key into the
+      holes underneath to make the panel pop open. The alarm should start after a
+      few beeps.
+  - title: Slide the panel shut
+    body: This **does not** stop the alarm.
+  - title: Back at the control panel
+    body: 'Press **Reset**, then enter the code: **{code}**.'
+  - title: Put the key back
+    body: Put the key back on the side of the panel, then record the test below.
+passCriteria: the alarm went off when you opened the call point.
+ifProblem: >-
+  If the alarm couldn't be activated, or anything else went wrong, record it
+  below (that alerts the H&S team automatically) and email
+  healthandsafety@meadowbrookdartington.org.
+callPoints:
+  - no: '2'
+    location: Main entrance
+    area: DRA
+  - no: '12'
+    location: Pool side fire exit
+    area: DRA
+  - no: '15'
+    location: Road side fire exit
+    area: DRA
+  - no: '16'
+    location: Restaurant entrance
+    area: Pizza Logica
+  - no: '21'
+    location: Restaurant side door
+    area: Pizza Logica
+  - no: '23'
+    location: Top of stairs
+    area: DRA
+  - no: '27'
+    location: Studio fire exit
+    area: DRA
+  - no: '29'
+    location: Lounge fire exit
+    area: DRA
