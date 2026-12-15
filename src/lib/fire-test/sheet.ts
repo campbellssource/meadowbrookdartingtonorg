@@ -142,7 +142,11 @@ export function getSettings(): Promise<FireSettings> {
 export async function appendResponse(id: string, row: string[]): Promise<'appended' | 'already-there'> {
   const ids = await readValues(TABS.responses, `${ID_COLUMN}1:${ID_COLUMN}`);
   if (ids.some((r) => r[0] === id)) return 'already-there';
-  const qs = new URLSearchParams({ valueInputOption: 'USER_ENTERED', insertDataOption: 'INSERT_ROWS' });
+  // OVERWRITE fills the next empty row, which keeps the column's own formatting
+  // (Timestamp as a date). INSERT_ROWS inserted a new row that copied the row
+  // above, so the first test after an empty log came out bold, tan and with the
+  // date as a bare number, like the header. Same as Gift Aid's append.
+  const qs = new URLSearchParams({ valueInputOption: 'USER_ENTERED', insertDataOption: 'OVERWRITE' });
   await call(`/values/${range(TABS.responses, `A1:${LAST_COLUMN}1`)}:append?${qs}`, {
     method: 'POST', body: JSON.stringify({ majorDimension: 'ROWS', values: [row] }),
   });
