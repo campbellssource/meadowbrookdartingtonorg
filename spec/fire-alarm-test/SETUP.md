@@ -68,9 +68,14 @@ flags a missed Friday on the Saturday (for any Friday test logged before 20:00):
 gcloud scheduler jobs create http fire-test-overdue --project=meadowbrook-booking \
   --location=europe-west2 --schedule="0 20 * * *" --time-zone="Europe/London" \
   --uri="https://meadowbrookdartington.org/api/fire-test/cron/overdue" --http-method=POST \
+  --headers="Origin=https://meadowbrookdartington.org" --attempt-deadline=180s \
   --oidc-service-account-email=booking-scheduler@meadowbrook-booking.iam.gserviceaccount.com \
   --oidc-token-audience="https://meadowbrookdartington.org/api/fire-test/cron/overdue"
 ```
+
+The `Origin` header is required: the site refuses a POST without one as cross-site, so the job
+would fail every night. The other POST jobs (`gift-aid-sheet-sync`) send it too. Created this way
+on 2026-12-15; a manual run (`gcloud scheduler jobs run fire-test-overdue ...`) returned 200.
 
 The first run starts the "watching since" clock, so set it up on or after launch day.
 
