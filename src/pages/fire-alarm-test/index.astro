@@ -19,6 +19,7 @@ import { getSettings } from '../../lib/fire-test/sheet.ts';
 import { lastTestedByCallPoint, recentTests } from '../../lib/fire-test/store.ts';
 import { CHECKS, ORGANISATIONS, fillCode, nextDue, recentFor } from '../../lib/fire-test/log.ts';
 import type { RecentRow } from '../../lib/fire-test/log.ts';
+import { videoFor } from '../../lib/fire-test/video.ts';
 
 export const prerender = false;
 // no-store, private, no-referrer, noindex: the signed-in HTML must never be cached.
@@ -82,9 +83,7 @@ const esc = (s: string): string => s
 /** Escaped text with **bold** -- the only markup Keystatic step text gets. */
 const rich = (s: string): string => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 
-const video = content.videoUrl.trim();
-const videoKind = /^https:\/\/www\.youtube(-nocookie)?\.com\/embed\//.test(video) ? 'embed'
-  : /^\/[\w\-./]+\.(mp4|webm)$/.test(video) ? 'file' : null;
+const video = videoFor(content.videoUrl);
 const prefillOrg = who && (ORGANISATIONS as readonly string[]).includes(who.org) ? who.org : (who?.org ? 'Other' : 'DRA');
 const prefillOther = who && prefillOrg === 'Other' ? who.org.replace(/^Other:\s*/, '') : '';
 // Name and organisation come from sign-in: Google gives the name and @meadowbrookdartington.org
@@ -158,11 +157,11 @@ const meKnown = !!(who?.name && meOrg);
 
           {content.beforeYouStart && <p class="fa-before">{content.beforeYouStart}</p>}
 
-          {videoKind === 'embed' && (
-            <div class="fa-video"><iframe src={video} title="How to test the fire alarm" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
+          {video?.kind === 'embed' && (
+            <div class:list={['fa-video', { 'fa-video-portrait': video.portrait }]}><iframe src={video.src} title="How to test the fire alarm" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
           )}
-          {videoKind === 'file' && (
-            <div class="fa-video"><video src={video} controls preload="metadata" playsinline></video></div>
+          {video?.kind === 'file' && (
+            <div class:list={['fa-video', { 'fa-video-portrait': video.portrait }]}><video src={video.src} controls preload="metadata" playsinline></video></div>
           )}
 
           <ol class="fa-steps">
@@ -378,6 +377,7 @@ const meKnown = !!(who?.name && meOrg);
   .fa-code-missing { font-size: 15px; }
   .fa-before { font-size: 15px; line-height: 1.55; padding: 12px 14px; border-left: 4px solid var(--sand); background: #fff; border-radius: 6px; }
   .fa-video { position: relative; aspect-ratio: 16 / 9; margin: 16px 0; border-radius: 12px; overflow: hidden; background: #000; }
+  .fa-video-portrait { aspect-ratio: 9 / 16; max-width: 360px; margin-left: auto; margin-right: auto; }
   .fa-video iframe, .fa-video video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .fa-steps { padding-left: 22px; margin: 18px 0; display: flex; flex-direction: column; gap: 12px; font-size: 16px; line-height: 1.55; }
   .fa-pass, .fa-problem { font-size: 15px; line-height: 1.55; }

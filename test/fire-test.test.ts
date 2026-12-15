@@ -516,3 +516,16 @@ describe('the panel code stays out of the repo', () => {
     assert.doesNotMatch(yaml, /panel_code/);
   });
 });
+
+import { videoFor } from '../src/lib/fire-test/video.ts';
+
+test('videoFor turns any YouTube link into a nocookie embed, Shorts portrait', () => {
+  const e = 'https://www.youtube-nocookie.com/embed/X7yPj6UgQXw?rel=0';
+  assert.deepEqual(videoFor('https://youtube.com/shorts/X7yPj6UgQXw'), { kind: 'embed', src: e, portrait: true });
+  assert.deepEqual(videoFor(' https://www.youtube.com/watch?v=X7yPj6UgQXw&t=3 '), { kind: 'embed', src: e, portrait: false });
+  assert.deepEqual(videoFor('https://youtu.be/X7yPj6UgQXw?si=abc'), { kind: 'embed', src: e, portrait: false });
+  assert.deepEqual(videoFor('https://www.youtube-nocookie.com/embed/X7yPj6UgQXw'), { kind: 'embed', src: e, portrait: false });
+  assert.deepEqual(videoFor('/videos/how.mp4'), { kind: 'file', src: '/videos/how.mp4', portrait: false });
+  for (const bad of ['', 'http://youtu.be/X7yPj6UgQXw', 'https://evil.com/shorts/X7yPj6UgQXw',
+    'https://youtube.com/shorts/short', 'javascript:alert(1)', '/../secret.mp4']) assert.equal(videoFor(bad), null, bad);
+});

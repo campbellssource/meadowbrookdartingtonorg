@@ -91,8 +91,8 @@ export default config({
         testDay: fields.text({ label: 'Test day', defaultValue: 'Fridays' }),
         videoUrl: fields.text({
           label: 'Video URL',
-          description: 'A YouTube embed URL (https://www.youtube-nocookie.com/embed/…) or a file under /public. '
-            + 'Shown only when signed in. Must not show the panel code.',
+          description: 'Paste a YouTube link (Shorts, watch or youtu.be; upload it as Unlisted) or a file under /public. '
+            + 'Shown only when signed in. A video that shows the panel code must never go in /public.',
         }),
         beforeYouStart: fields.text({ label: 'Before you start', multiline: true }),
         steps: fields.array(
