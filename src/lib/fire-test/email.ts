@@ -5,8 +5,8 @@
 // None of these ever contains the panel code.
 
 import type { Email } from '../booking/email.ts';
-import type { FireTest } from './log.ts';
-import { CHECKS, londonReadable } from './log.ts';
+import type { CallPoint, FireTest } from './log.ts';
+import { CHECKS, londonReadable, londonShortDay } from './log.ts';
 import { LINK_MINUTES } from './auth.ts';
 
 const SENDER = { name: 'Meadowbrook Dartington', email: 'bookings@meadowbrookdartington.org' };
@@ -94,6 +94,48 @@ export function overdueEmail(to: string, daysSince: number, recent: FireTest[], 
         : '<p style="margin:0 0 18px;">No test has been logged since the online log started.</p>'}
       <p style="margin:0 0 18px;"><a href="${esc(pageUrl)}" style="display:inline-block;background:#74A953;color:#fff;text-decoration:none;padding:13px 22px;border-radius:999px;font-weight:600;">Record a test</a></p>
       <p style="margin:0;font-size:14px;color:#5B4E42;">Tests are due every Friday. This reminder repeats every 7 days until a test is logged.</p>`),
+    text,
+  };
+}
+
+/**
+ * The Thursday "your turn" reminder to someone on the Rota tab. `fallback`:
+ * nobody is on the rota for this call point, so it goes to the H&S address and
+ * says so.
+ */
+export function rotaReminderEmail(input: {
+  to: string; name: string; callPoint: CallPoint; friday: Date; lastTested: Date | null;
+  pageUrl: string; fallback?: boolean;
+}): Email {
+  const { to, name, callPoint: cp, friday, lastTested, pageUrl, fallback } = input;
+  const day = londonShortDay(friday);
+  const where = `call point ${cp.no} – ${cp.location}`;
+  const greeting = name ? `Hi ${name.split(/\s+/)[0]},` : 'Hi,';
+  const lead = fallback
+    ? `Tomorrow's weekly fire alarm test (${day}) is ${where}, and nobody is on the Rota tab for it. Please arrange for someone to test it.`
+    : `Tomorrow's weekly fire alarm test (${day}) is ${where}, and you're on the rota for it.`;
+  const facts = [
+    lastTested ? `Last tested: ${londonReadable(lastTested)}.` : 'It has not been tested since the online log started.',
+    ...(cp.area && cp.area !== 'DRA' ? [`It's in ${cp.area}'s area: let them know before you test.`] : []),
+    'Tell anyone in the building that a test is about to happen.',
+  ];
+  const outro = fallback
+    ? 'Add people to the Rota tab of the Fire alarm test log to have them reminded instead.'
+    : "You're getting this because you're on the Rota tab of the Fire alarm test log for this call point. If you can't do it, please ask someone else to.";
+  const text = [greeting, '', lead, '', ...facts, '', 'Steps, the video and the panel code are on the page once you sign in:', pageUrl, '', outro].join('\n');
+  return {
+    to, sender: SENDER, replyTo: HS_EMAIL,
+    subject: fallback
+      ? `[Fire alarm] Nobody on the rota for tomorrow's test — call point ${cp.no}, ${day}`
+      : `[Fire alarm] Your turn tomorrow (${day}): call point ${cp.no} – ${cp.location}`,
+    html: wrap(fallback ? "Tomorrow's fire alarm test needs someone" : "It's your turn to test the fire alarm", `
+      <p style="margin:0 0 12px;">${esc(greeting)}</p>
+      <p style="margin:0 0 16px;">${esc(lead)}</p>
+      <p style="margin:0 0 16px;font-size:20px;font-weight:700;line-height:1.3;">Call point ${esc(cp.no)} – ${esc(cp.location)}<br />
+      <span style="font-size:15px;font-weight:400;color:#5B4E42;">${esc(day)}</span></p>
+      <ul style="margin:0 0 18px;padding-left:20px;line-height:1.55;">${facts.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+      <p style="margin:0 0 18px;"><a href="${esc(pageUrl)}" style="display:inline-block;background:#74A953;color:#fff;text-decoration:none;padding:13px 22px;border-radius:999px;font-weight:600;">Open the fire alarm test</a></p>
+      <p style="margin:0;font-size:14px;color:#5B4E42;">${esc(outro)}</p>`),
     text,
   };
 }
