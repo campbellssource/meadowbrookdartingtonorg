@@ -540,3 +540,131 @@ test('padTo waits out the rest of the minimum, and never when it has already pas
   await padTo(1000, 2500, () => 3500, sleep);
   assert.deepEqual(slept, [2100]);
 });
+
+import { parseRota } from '../src/lib/fire-test/sheet.ts';
+import { rotaFor, rotaReminderDecision } from '../src/lib/fire-test/log.ts';
+import { remindRota } from '../src/lib/fire-test/service.ts';
+import { rotaReminderEmail } from '../src/lib/fire-test/email.ts';
+
+describe('the rota', () => {
+  const header = ['Name', 'Email', 'Organisation', 'Call points', 'Active'];
+
+  test('parseRota reads lists, "All", blanks, and skips rows without an email', () => {
+    const r = parseRota([header,
+      ['Ann', ' Ann@X.org ', 'DRA', 'All', 'TRUE'],
+      ['Pat', 'pat@thh.org', 'Things Happen Here', '16, 21', ''],
+      ['Lee', 'lee@pl.org', 'Pizza Logica', '16 and 21; 23/27', 'FALSE'],
+      ['Sam', 'sam@x.org', 'DRA', '', 'yes'],
+      ['No email', '', 'DRA', '2', 'TRUE'],
+    ]);
+    assert.equal(r.length, 4);
+    assert.deepEqual(r[0], { name: 'Ann', email: 'ann@x.org', organisation: 'DRA', callPoints: 'all', active: true });
+    assert.deepEqual(r[1].callPoints, ['16', '21']);
+    assert.equal(r[1].active, true, 'a blank Active counts as active');
+    assert.deepEqual(r[2].callPoints, ['16', '21', '23', '27']);
+    assert.equal(r[2].active, false);
+    assert.equal(r[3].callPoints, 'all');
+  });
+
+  test('rotaFor picks active people for that call point, each address once', () => {
+    const r = parseRota([header,
+      ['Ann', 'ann@x.org', 'DRA', 'All', 'TRUE'],
+      ['Pat', 'pat@thh.org', 'THH', '16', 'TRUE'],
+      ['Off', 'off@x.org', 'DRA', '16', 'FALSE'],
+      ['Ann again', 'ann@x.org', 'DRA', '16', 'TRUE'],
+    ]);
+    assert.deepEqual(rotaFor(r, '16').map((e) => e.email), ['ann@x.org', 'pat@thh.org']);
+    assert.deepEqual(rotaFor(r, '2').map((e) => e.email), ['ann@x.org']);
+  });
+
+  test('the reminder goes on Thursday (London), for Friday, unless tested this week', () => {
+    const thu = new Date('2026-12-17T20:00:00Z');
+    assert.deepEqual(
+      (({ send, reason, fridayKey }) => ({ send, reason, fridayKey }))(rotaReminderDecision(thu, new Date('2026-12-11T10:00:00Z'))),
+      { send: true, reason: 'due', fridayKey: '2026-12-18' });
+    assert.equal(rotaReminderDecision(thu, new Date('2026-12-15T10:00:00Z')).reason, 'tested-this-week');
+    assert.equal(rotaReminderDecision(new Date('2026-12-16T20:00:00Z'), null).reason, 'not-thursday');
+    // BST: 20:00 London on a Thursday in June is 19:00 UTC.
+    assert.equal(rotaReminderDecision(new Date('2026-06-18T19:00:00Z'), null).reason, 'due');
+  });
+
+  const CP = [
+    { no: '2', location: 'Main entrance', area: 'DRA' },
+    { no: '16', location: 'Restaurant entrance', area: 'Pizza Logica' },
+  ];
+  const rotaDeps = (over: Record<string, unknown> = {}) => {
+    const sent: Email[] = []; const marked: string[] = []; let released = 0;
+    const deps = {
+      send: async (e: Email) => { sent.push(e); },
+      rota: {
+        getRota: async () => parseRota([header, ['Pat Jones', 'pat@thh.org', 'THH', '16', 'TRUE']]),
+        callPoints: async () => CP,
+        lastTestedByCallPoint: async () => [{ callPointNo: '2', at: new Date('2026-12-15T12:00:00Z') }],
+        claimRotaReminder: async () => true,
+        markRotaReminded: async (k: string) => { marked.push(k); },
+        releaseRotaReminder: async () => { released += 1; },
+        ...over,
+      },
+    };
+    return { deps, sent, marked, get released() { return released; } };
+  };
+  const THU = new Date('2026-12-17T20:00:00Z');
+  const LAST_WEEK = new Date('2026-12-10T10:00:00Z');
+
+  test('reminds the people on the rota for the call point due tomorrow', async () => {
+    const t = rotaDeps();
+    const r = await remindRota(t.deps, THU, LAST_WEEK, 'hs@x', 'https://x/fire-alarm-test');
+    assert.deepEqual(r, { sent: 1, reason: 'sent', callPoint: '16', fallback: false });
+    assert.equal(t.sent[0].to, 'pat@thh.org');
+    assert.match(t.sent[0].subject, /Your turn tomorrow \(Fri 18 Dec\): call point 16 – Restaurant entrance/);
+    assert.match(t.sent[0].text, /^Hi Pat,/);
+    assert.match(t.sent[0].text, /Pizza Logica's area/);
+    assert.deepEqual(t.marked, ['2026-12-18']);
+  });
+
+  test('nobody on the rota for it: the H&S address, saying so', async () => {
+    const t = rotaDeps({ getRota: async () => [] });
+    const r = await remindRota(t.deps, THU, LAST_WEEK, 'hs@x', 'https://x');
+    assert.equal(r.reason === 'sent' && r.fallback, true);
+    assert.equal(t.sent[0].to, 'hs@x');
+    assert.match(t.sent[0].subject, /Nobody on the rota/);
+  });
+
+  test('a Friday already reminded about (or being reminded) sends nothing', async () => {
+    const t = rotaDeps({ claimRotaReminder: async () => false });
+    assert.deepEqual(await remindRota(t.deps, THU, LAST_WEEK, 'hs@x', 'https://x'), { sent: 0, reason: 'claimed' });
+    assert.equal(t.sent.length, 0);
+  });
+
+  test('every send failing frees the lease, records nothing, and tells it@', async () => {
+    const t = rotaDeps();
+    t.deps.send = async (e: Email) => { if (e.to === 'pat@thh.org') throw new Error('brevo down'); t.sent.push(e); };
+    const r = await remindRota(t.deps, THU, LAST_WEEK, 'hs@x', 'https://x');
+    assert.equal(r.reason, 'failed');
+    assert.equal(t.released, 1);
+    assert.equal(t.marked.length, 0);
+    assert.ok(t.sent.some((e) => e.to === 'it@meadowbrookdartington.org' && /rota reminder FAILED/.test(e.subject)));
+  });
+
+  test('an unreadable Rota tab tells it@ and claims nothing', async () => {
+    let claimed = 0;
+    const t = rotaDeps({ getRota: async () => { throw new Error('403'); }, claimRotaReminder: async () => { claimed += 1; return true; } });
+    const r = await remindRota(t.deps, THU, LAST_WEEK, 'hs@x', 'https://x');
+    assert.equal(r.reason, 'rota-unreadable');
+    assert.equal(claimed, 0);
+    assert.match(t.sent[0].subject, /Rota unreadable/);
+  });
+
+  test('not on a Thursday, and not without rota deps', async () => {
+    const t = rotaDeps();
+    assert.equal((await remindRota(t.deps, new Date('2026-12-16T20:00:00Z'), LAST_WEEK, 'hs@x', 'https://x')).reason, 'not-thursday');
+    assert.equal((await remindRota({ send: t.deps.send }, THU, LAST_WEEK, 'hs@x', 'https://x')).reason, 'off');
+  });
+
+  test('the reminder email never contains a code-like Settings value and escapes names', () => {
+    const e = rotaReminderEmail({ to: 'a@x', name: '<b>Al</b>', callPoint: CP[0], friday: new Date('2026-12-18T12:00:00Z'), lastTested: null, pageUrl: 'https://x' });
+    assert.ok(!e.html.includes('<b>Al'));
+    assert.match(e.text, /not been tested since the online log started/);
+    assert.ok(!/area: let them know/.test(e.text), 'no area note for a DRA call point');
+  });
+});

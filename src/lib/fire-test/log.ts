@@ -251,3 +251,59 @@ export function overdueDecision(input: {
 export function fillCode(text: string, code: string | null): string {
   return text.replaceAll('{code}', code ?? '(code unavailable — ask the H&S team)');
 }
+
+// --- Rota -----------------------------------------------------------------
+//
+// The Rota tab says who looks after which call points. The daily job (20:00)
+// reminds them on the Thursday before the Friday their call point is due, so
+// a business only tests in the weeks its own call points come round.
+
+/** One person on the Rota tab. `callPoints` is 'all' for "All" (or blank). */
+export interface RotaEntry {
+  name: string;
+  email: string;
+  organisation: string;
+  callPoints: string[] | 'all';
+  active: boolean;
+}
+
+/** Everyone active on the rota for this call point, each address once. */
+export function rotaFor(entries: RotaEntry[], callPointNo: string): RotaEntry[] {
+  const seen = new Set<string>();
+  return entries.filter((e) => e.active
+    && (e.callPoints === 'all' || e.callPoints.includes(callPointNo))
+    && !seen.has(e.email) && (seen.add(e.email), true));
+}
+
+/** `2026-12-18` and `Thu`, as London sees `d`. */
+export function londonDay(d: Date): { key: string; weekday: string } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: LONDON, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short',
+  }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { key: `${p.year}-${p.month}-${p.day}`, weekday: p.weekday };
+}
+
+/** Readable date only: "Fri 18 Dec". */
+export function londonShortDay(d: Date): string {
+  return d.toLocaleDateString('en-GB', { timeZone: LONDON, weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** A test this recent counts as this week's, so no reminder is needed. */
+export const ROTA_SKIP_IF_TESTED_WITHIN_DAYS = 6;
+
+/**
+ * Whether tonight's run sends the rota reminder: only on a Thursday (London),
+ * for tomorrow's Friday test, and not if someone has already tested this week.
+ * `fridayKey` names the week, so each Friday is reminded about at most once.
+ */
+export function rotaReminderDecision(now: Date, lastTestAt: Date | null): {
+  send: boolean; reason: 'not-thursday' | 'tested-this-week' | 'due'; friday: Date; fridayKey: string;
+} {
+  const friday = new Date(now.getTime() + DAY_MS);
+  const fridayKey = londonDay(friday).key;
+  if (londonDay(now).weekday !== 'Thu') return { send: false, reason: 'not-thursday', friday, fridayKey };
+  if (lastTestAt && now.getTime() - lastTestAt.getTime() < ROTA_SKIP_IF_TESTED_WITHIN_DAYS * DAY_MS) {
+    return { send: false, reason: 'tested-this-week', friday, fridayKey };
+  }
+  return { send: true, reason: 'due', friday, fridayKey };
+}

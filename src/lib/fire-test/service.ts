@@ -11,11 +11,11 @@ import { alertEmail } from '../booking/email.ts';
 const TAG = 'Fire alarm';
 import type { Identity, Tester } from './auth.ts';
 import { activeTester, issueLink } from './auth.ts';
-import type { CallPoint, FireTest } from './log.ts';
-import { overdueDecision, rowFor, validateForm } from './log.ts';
+import type { CallPoint, FireTest, RotaEntry } from './log.ts';
+import { nextDue, overdueDecision, rotaFor, rotaReminderDecision, rowFor, validateForm } from './log.ts';
 import type { FireSettings } from './sheet.ts';
 import { DEFAULT_ALERT_EMAIL, DEFAULT_OVERDUE_DAYS } from './sheet.ts';
-import { faultEmail, linkEmail, overdueEmail } from './email.ts';
+import { faultEmail, linkEmail, overdueEmail, rotaReminderEmail } from './email.ts';
 
 export interface SubmitDeps {
   saveTest(t: FireTest): Promise<void>;
@@ -144,10 +144,91 @@ export interface DailyDeps {
   getSettings(): Promise<FireSettings>;
   send(e: Email): Promise<void>;
   now(): Date;
+  /** The Thursday rota reminder. Absent: no reminder (and the tests that predate it). */
+  rota?: RotaDeps;
+}
+
+export interface RotaDeps {
+  getRota(): Promise<RotaEntry[]>;
+  callPoints(): Promise<CallPoint[]>;
+  lastTestedByCallPoint(nos: string[]): Promise<{ callPointNo: string; at: Date }[]>;
+  /** Once per Friday, with a lease (`store.ts`). */
+  claimRotaReminder(fridayKey: string, now: Date): Promise<boolean>;
+  markRotaReminded(fridayKey: string): Promise<void>;
+  releaseRotaReminder(): Promise<void>;
+}
+
+export type RotaReport =
+  | { sent: 0; reason: 'not-thursday' | 'tested-this-week' | 'no-call-points' | 'claimed' | 'rota-unreadable' | 'failed' | 'off' }
+  | { sent: number; reason: 'sent'; callPoint: string; fallback: boolean };
+
+/**
+ * Thursday evening: remind whoever is on the Rota tab for the call point due
+ * tomorrow. Nobody on it: the H&S address, saying so. Never throws: a broken
+ * reminder must not stop the sheet sync or the overdue email.
+ */
+export async function remindRota(
+  deps: Pick<DailyDeps, 'send'> & { rota?: RotaDeps }, now: Date, lastTestAt: Date | null,
+  alertTo: string, pageUrl: string,
+): Promise<RotaReport> {
+  const r = deps.rota;
+  if (!r) return { sent: 0, reason: 'off' };
+  const decision = rotaReminderDecision(now, lastTestAt);
+  if (!decision.send) return { sent: 0, reason: decision.reason as 'not-thursday' | 'tested-this-week' };
+  try {
+    const cps = await r.callPoints();
+    const history = await r.lastTestedByCallPoint(cps.map((c) => c.no));
+    const due = nextDue(cps, history);
+    if (!due) return { sent: 0, reason: 'no-call-points' };
+    let entries: RotaEntry[];
+    try {
+      entries = await r.getRota();
+    } catch (err) {
+      console.error('fire-test: could not read Rota', err);
+      await safeSend(deps, alertEmail(' Fire alarm Rota unreadable', [
+        "The Thursday rota reminder could not read the Rota tab, so nobody was reminded about tomorrow's test.",
+        '', `Error: ${err instanceof Error ? err.message : String(err)}`,
+      ], TAG));
+      return { sent: 0, reason: 'rota-unreadable' };
+    }
+    if (!(await r.claimRotaReminder(decision.fridayKey, now))) return { sent: 0, reason: 'claimed' };
+    const people = rotaFor(entries, due.no);
+    const fallback = people.length === 0;
+    const recipients = fallback ? [{ name: '', email: alertTo }] : people;
+    const lastTested = history.filter((h) => h.callPointNo === due.no)
+      .reduce<Date | null>((a, h) => (!a || h.at > a ? h.at : a), null);
+    const failed: string[] = [];
+    let sent = 0;
+    for (const p of recipients) {
+      try {
+        await deps.send(rotaReminderEmail({
+          to: p.email, name: p.name, callPoint: due, friday: decision.friday, lastTested, pageUrl, fallback,
+        }));
+        sent += 1;
+      } catch (err) {
+        console.error('fire-test: rota reminder failed', { to: p.email, err });
+        failed.push(p.email);
+      }
+    }
+    if (sent === 0) {
+      await r.releaseRotaReminder().catch((e) => console.error('fire-test: could not release rota lease', e));
+    } else {
+      await r.markRotaReminded(decision.fridayKey).catch((e) => console.error('fire-test: could not record rota reminder', e));
+    }
+    if (failed.length) {
+      await safeSend(deps, alertEmail(' Fire alarm rota reminder FAILED', [
+        `The reminder about tomorrow's test (call point ${due.no}) could not be sent to: ${failed.join(', ')}.`,
+      ], TAG));
+    }
+    return sent ? { sent, reason: 'sent', callPoint: due.no, fallback } : { sent: 0, reason: 'failed' };
+  } catch (err) {
+    console.error('fire-test: rota reminder step failed', err);
+    return { sent: 0, reason: 'failed' };
+  }
 }
 
 export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
-  synced: number; syncFailed: number; overdue: { sent: boolean; daysSince: number };
+  synced: number; syncFailed: number; overdue: { sent: boolean; daysSince: number }; rota: RotaReport;
 }> {
   let synced = 0; let syncFailed = 0;
   for (const t of await deps.unsyncedTests()) {
@@ -213,5 +294,6 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
     // a duplicate reminder is better than a missed one.
     await deps.markOverdueEmailed(now).catch((e) => console.error('fire-test: could not record overdue email', e));
   }
-  return { synced, syncFailed, overdue: { sent, daysSince: decision.daysSince } };
+  const rota = await remindRota(deps, now, last?.at ?? null, settings.alertEmail, pageUrl);
+  return { synced, syncFailed, overdue: { sent, daysSince: decision.daysSince }, rota };
 }

@@ -100,7 +100,7 @@ booking-app impersonation above. Run the daily job locally with
 
 The sheet was built by Claude, with:
 
-- tabs `Responses`, `Testers`, `Settings`, `Summary`
+- tabs `Responses`, `Testers`, `Rota`, `Settings`, `Summary`
 - `Responses` protected so only Michael can edit it (plus `site-preview-runtime` on the test copy)
 - `Summary` holding formulas (last tested per call point, next due, tests and fails per month)
 
@@ -114,6 +114,10 @@ Still to do by hand on **Fire alarm test log**:
       account exists. Without this, every append fails. Tests are still kept in Firestore, and
       `it@` is alerted.
 - [ ] Share with the domain as Editor, if drive membership doesn't already give that.
+- [ ] `Rota`: one row per person and the call points they look after (`16, 21`, or `All`). It
+      starts with Michael on `All`. Add Things Happen Here and Pizza Logica people for their call
+      points once they agree; anyone signing in by email link needs a `Testers` row too. Changes
+      reach the Thursday reminder within 5 minutes.
 
 ## Before the QR goes up
 
