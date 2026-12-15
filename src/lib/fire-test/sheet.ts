@@ -13,6 +13,7 @@ import { env } from '../booking/env.ts';
 import { cached } from '../booking/cache.ts';
 import type { Tester } from './auth.ts';
 import { ID_COLUMN, LAST_COLUMN } from './log.ts';
+import type { RotaEntry } from './log.ts';
 
 const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
 const BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -20,7 +21,7 @@ const BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 /** Testers and Settings are read on every request; this caps it (spec: ≤ 5 min). */
 export const SHEET_CACHE_MS = 5 * 60_000;
 
-export const TABS = { responses: 'Responses', testers: 'Testers', settings: 'Settings' } as const;
+export const TABS = { responses: 'Responses', testers: 'Testers', settings: 'Settings', rota: 'Rota' } as const;
 
 export const sheetId = (): string | null => env('FIRE_TEST_SHEET_ID') ?? null;
 
@@ -99,6 +100,31 @@ export function parseTesters(rows: string[][]): Tester[] {
     .filter((t) => t.email.includes('@'));
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Rows under the header `Name, Email, Organisation, Call points, Active`.
+ * Call points: numbers separated by commas or spaces ("16, 21"), or "All";
+ * blank also means all. Rows without a valid email are skipped. Active blank
+ * counts as active, so a new row works without ticking anything.
+ */
+export function parseRota(rows: string[][]): RotaEntry[] {
+  return rows.slice(1)
+    .map((r) => {
+      const cps = (r[3] ?? '').trim();
+      const active = (r[4] ?? '').trim();
+      return {
+        name: (r[0] ?? '').trim(),
+        email: (r[1] ?? '').trim().toLowerCase(),
+        organisation: (r[2] ?? '').trim(),
+        callPoints: !cps || /^all$/i.test(cps) ? 'all' as const
+          : cps.split(/[\s,;\/&]+|\band\b/i).map((x) => x.trim()).filter((x) => /^\d+$/.test(x)),
+        active: active === '' || truthy(active),
+      };
+    })
+    .filter((e) => EMAIL_RE.test(e.email));
+}
+
 export interface FireSettings {
   /** Shown only to a valid session. Null if the cell is empty. */
   panelCode: string | null;
@@ -122,6 +148,10 @@ export function parseSettings(rows: string[][]): FireSettings {
 }
 
 // --- Reads --------------------------------------------------------------
+
+export function getRota(): Promise<RotaEntry[]> {
+  return cached('firetest|rota', SHEET_CACHE_MS, async () => parseRota(await readValues(TABS.rota, 'A1:E')));
+}
 
 export function getTesters(): Promise<Tester[]> {
   return cached('firetest|testers', SHEET_CACHE_MS, async () => parseTesters(await readValues(TABS.testers, 'A1:D')));

@@ -200,3 +200,35 @@ export async function releaseOverdueEmail(): Promise<void> {
   const db = await getDb();
   await db.collection('fireTestState').doc('overdue').set({ sendingUntil: null }, { merge: true });
 }
+
+// --- Rota reminder state ----------------------------------------------------
+//
+// fireTestState/rota: `remindedFor` is the Friday (yyyy-mm-dd) last reminded
+// about, set only after the emails have gone; `sendingUntil` is a short lease,
+// as for the overdue email, so two overlapping runs cannot both send.
+
+const ROTA_DOC = () => getDb().then((db) => ({ db, ref: db.collection('fireTestState').doc('rota') }));
+
+/** False if this Friday was already reminded about, or another run is sending. */
+export async function claimRotaReminder(fridayKey: string, now: Date): Promise<boolean> {
+  const { db, ref } = await ROTA_DOC();
+  return db.runTransaction(async (tx) => {
+    const d = (await tx.get(ref)).data() ?? {};
+    const until = (d.sendingUntil as Timestamp | null | undefined)?.toMillis() ?? 0;
+    if (d.remindedFor === fridayKey || until > now.getTime()) return false;
+    tx.set(ref, { sendingUntil: Timestamp.fromMillis(now.getTime() + OVERDUE_LEASE_MS) }, { merge: true });
+    return true;
+  });
+}
+
+/** After the reminders have gone: records the Friday and frees the lease. */
+export async function markRotaReminded(fridayKey: string): Promise<void> {
+  const { ref } = await ROTA_DOC();
+  await ref.set({ remindedFor: fridayKey, remindedAt: Timestamp.now(), sendingUntil: null }, { merge: true });
+}
+
+/** After every send failed: frees the lease so a later run can try. */
+export async function releaseRotaReminder(): Promise<void> {
+  const { ref } = await ROTA_DOC();
+  await ref.set({ sendingUntil: null }, { merge: true });
+}

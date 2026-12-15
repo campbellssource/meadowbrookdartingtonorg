@@ -188,6 +188,7 @@ Manager), never by name or path.
 |---|---|---|
 | `Responses` | One row per test, append-only | The site only |
 | `Testers` | External allowlist | H&S lead |
+| `Rota` | Who looks after which call points: `Name`, `Email`, `Organisation`, `Call points` (`16, 21` or `All`), `Active` | H&S lead |
 | `Settings` | `panel_code` (incl. the keypad hint), `alert_email`, `overdue_days` (8) | H&S lead |
 | `Summary` | Formulas: last tested per call point, next due, tests per month | — |
 
@@ -218,6 +219,18 @@ To `healthandsafety@meadowbrookdartington.org` (from `Settings.alert_email`):
    It lists the last 5 tests (tester's name in bold, organisation, call point, Pass/Fail) and
    links to the page.
 3. **Magic link** to external testers.
+
+To the people on the `Rota` tab:
+
+4. **Your turn** (rota reminder): the same daily job, on **Thursdays** only (20:00 London). It
+   works out the call point due on Friday, the same way the page does (longest since tested, from
+   Firestore), and emails each active person whose `Call points` include it or say `All`: the call
+   point, when it was last tested, a note to tell the business if it's in their area, and a link
+   to the page. Nobody on the rota for that call point: it goes to `Settings.alert_email` instead,
+   saying so. No reminder if a test has been logged in the last 6 days. Each Friday is reminded
+   about at most once (`fireTestState/rota`, with a send lease like the overdue email's). This is
+   what lets Things Happen Here and Pizza Logica test only when their own call points come round.
+   A person on the rota who signs in by email link also needs a `Testers` row.
 
 Failures sending any of these → `it@` as for bookings.
 
