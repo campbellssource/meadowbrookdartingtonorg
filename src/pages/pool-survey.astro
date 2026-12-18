@@ -41,7 +41,7 @@ const personQuestions = [
   <section class="mw-zone-hero ps-hero">
     <div class="mw-wrap">
       <span class="mw-eyebrow">Meadowbrook community survey &middot; about 5 minutes</span>
-      <h1>Do you know Meadowbrook? Do you enjoy swimming? Help&nbsp;us!</h1>
+      <h1 class="ps-title"><span>Do you know Meadowbrook?</span> <span>Do you enjoy swimming?</span> <span>Help us!</span></h1>
       <p>We want to understand who already uses Meadowbrook, where people swim now, and who would use a new pool here, and how often. Your answers help us show funders who visits Meadowbrook and what the pool would mean locally.</p>
     </div>
   </section>
@@ -416,7 +416,10 @@ const personQuestions = [
 <style is:global>
   .ps-page main { background: var(--bg); }
   .ps-hero { padding-bottom: var(--space-7); }
-  .ps-hero h1 { max-width: 22ch; font-size: clamp(1.9rem, 4.6vw, 3.4rem); line-height: 1.12; }
+  /* Three short lines, each kept whole on wider screens, so the phrases never break mid-way. */
+  .zone-pool .mw-zone-hero h1.ps-title { max-width: none; font-size: clamp(1.2rem, 3vw, 2.2rem); line-height: 1.3; }
+  .ps-title span { display: block; }
+  @media (min-width: 640px) { .ps-title span { white-space: nowrap; } }
   .ps-sect { padding-top: var(--space-6); }
   .ps-wrap { max-width: 760px; }
 
