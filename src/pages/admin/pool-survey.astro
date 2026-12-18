@@ -211,12 +211,23 @@ const keep = (extra: Record<string, string>) => {
     const rows = (JSON.parse(raw) as Row[]).filter((r) => r.point);
     const MEADOWBROOK: [number, number] = [50.4449, -3.7091];
     const map = L.map(el, { scrollWheelZoom: false }).setView(MEADOWBROOK, 11);
+    // This page sends Referrer-Policy: no-referrer (it is an admin page), and
+    // OpenStreetMap's tile servers may refuse tile requests with no referrer.
+    // Send just the site's origin for tiles, never the admin page's address.
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 18,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 18, referrerPolicy: 'strict-origin',
     }).addTo(map);
 
-    L.circleMarker(MEADOWBROOK, { radius: 7, color: '#000', weight: 3, fillColor: '#F9D21E', fillOpacity: 1 })
-      .addTo(map).bindTooltip('Meadowbrook', { permanent: true, direction: 'right', className: 'ps-mb-label' });
+    // Circles in their own pane above the tiles; Meadowbrook above them, with its
+    // name on hover rather than covering the busiest circles; counts on top.
+    map.createPane('ps-circles').style.zIndex = '410';
+    map.createPane('ps-home').style.zIndex = '420';
+    map.createPane('ps-labels').style.zIndex = '430'; // counts stay readable over the Meadowbrook dot
+    L.marker(MEADOWBROOK, {
+      pane: 'ps-home', keyboard: false,
+      icon: L.divIcon({ className: 'ps-home', html: '<span></span>', iconSize: [18, 18] }),
+    }).addTo(map).bindTooltip('Meadowbrook', { direction: 'top', offset: [0, -8] });
 
     const COLOURS: Record<Layer, string> = { total: '#1098B7', visitors: '#74A953', wouldUse: '#20B9DB', likelyRegular: '#000000', deprived: '#D9572B' };
     const LABELS: Record<Layer, string> = { total: 'responses', visitors: 'visit Meadowbrook now', wouldUse: 'would use the pool', likelyRegular: 'likely regulars', deprived: 'from the 30% most deprived areas' };
@@ -225,29 +236,41 @@ const keep = (extra: Record<string, string>) => {
 
     function draw(layer: Layer) {
       group.clearLayers();
-      for (const r of rows) {
+      // Biggest first, so smaller circles sit on top and can still be clicked.
+      const shown = rows.filter((r) => r[layer] > 0).sort((a, b) => b[layer] - a[layer]);
+      for (const r of shown) {
         const n = r[layer];
-        if (!n) continue;
+        const at: [number, number] = [r.point!.lat, r.point!.lng];
         // Area proportional to count, scaled to the busiest sector's total so the
         // layers are comparable: a sector's visitors circle sits inside its total.
-        const radius = 6 + 34 * Math.sqrt(n / maxTotal);
-        L.circleMarker([r.point!.lat, r.point!.lng], {
-          radius, color: COLOURS[layer], weight: 2, fillColor: COLOURS[layer], fillOpacity: 0.35,
+        const radius = 5 + 26 * Math.sqrt(n / maxTotal);
+        L.circleMarker(at, {
+          pane: 'ps-circles', radius, color: COLOURS[layer], weight: 2, fillColor: COLOURS[layer], fillOpacity: 0.3,
           dashArray: r.point!.approximate ? '4 4' : undefined,
         }).addTo(group).bindPopup(
-          `<strong>${r.sector}</strong>${r.point!.approximate ? ' <em>(approximate)</em>' : ''}<br>`
+          `<strong>${r.sector}</strong>${r.point!.approximate ? ' <em>(approximate position)</em>' : ''}<br>`
           + `${r.total} response${r.total === 1 ? '' : 's'}<br>${r.visitors} visit Meadowbrook now<br>`
           + `${r.wouldUse} would use the pool<br>${r.likelyRegular} likely regular${r.likelyRegular === 1 ? '' : 's'}<br>`
           + `${r.deprived} from the 30% most deprived areas`,
         ).bindTooltip(`${r.sector}: ${n} ${LABELS[layer]}`);
+        // The count, readable without hovering; clicks pass through to the circle.
+        L.marker(at, {
+          pane: 'ps-labels', interactive: false, keyboard: false,
+          icon: L.divIcon({ className: 'ps-count-label', html: String(n), iconSize: [String(n).length * 7 + 10, 16] }),
+        }).addTo(group);
       }
     }
 
-    if (rows.length > 0) {
+    function fit() {
+      if (rows.length === 0) return;
       const bounds = L.latLngBounds(rows.map((r) => [r.point!.lat, r.point!.lng] as [number, number]).concat([MEADOWBROOK]));
-      map.fitBounds(bounds.pad(0.2), { maxZoom: 12 });
+      map.fitBounds(bounds.pad(0.15), { maxZoom: 12 });
     }
+    fit();
     draw('total');
+    // If the page's layout settles after the map is drawn (web fonts), Leaflet
+    // still has the old size and leaves grey gaps: tell it, once loaded.
+    window.addEventListener('load', () => { map.invalidateSize(); fit(); });
 
     document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -324,5 +347,6 @@ const keep = (extra: Record<string, string>) => {
   .ps-comments li { border-left: 3px solid #20B9DB; padding-left: 10px; }
   .ps-comments p { margin: 0 0 2px; font-size: 14px; }
   .ps-comments small { color: var(--fg-mute); }
-  .ps-mb-label { font-weight: 700; }
+  .ps-home span { display: block; width: 18px; height: 18px; border-radius: 50%; background: #F9D21E; border: 4px solid #000; box-sizing: border-box; box-shadow: 0 0 0 2px #fff; }
+  .ps-count-label { display: grid; place-items: center; font: 700 11px/1 var(--font-body, system-ui); color: #000; background: rgba(255,255,255,0.92); border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.25); pointer-events: none; }
 </style>
