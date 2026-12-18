@@ -5,10 +5,10 @@ import Layout from '../../layouts/Layout.astro';
 import SocialLinks from '../../components/SocialLinks.astro';
 ---
 
-<Layout title="Thank you" description="Thanks for taking the pool survey." bodyClass="zone-pool ps-page" noindex>
+<Layout title="Thank you" description="Thanks for taking the Meadowbrook community survey." bodyClass="zone-pool ps-page" noindex>
   <section class="mw-zone-hero ps-hero">
     <div class="mw-wrap">
-      <span class="mw-eyebrow">Pool survey</span>
+      <span class="mw-eyebrow">Meadowbrook community survey</span>
       <h1>Thank you</h1>
       <p>Your answers are in. They help us map who Meadowbrook already reaches and who a new pool would bring, which is exactly what funders want to see.</p>
     </div>
@@ -20,7 +20,7 @@ import SocialLinks from '../../components/SocialLinks.astro';
         <div>
           <span class="mw-eyebrow">One more thing</span>
           <h2>Pass it on</h2>
-          <p>The more households answer, the stronger the case. Send it to your family, friends and group chats, and anyone else who swims or would like to.</p>
+          <p>The more households answer, the stronger the funding case. Send it to your family, friends and group chats, and anyone else who swims or would like to.</p>
         </div>
         <div class="ps-share-actions">
           <button type="button" class="mw-btn mw-btn-ink" data-share>Share the survey</button>
@@ -63,7 +63,7 @@ import SocialLinks from '../../components/SocialLinks.astro';
   const copied = document.querySelector<HTMLElement>('[data-copied]');
   const url = `${location.origin}/pool-survey?src=share`;
   btn?.addEventListener('click', async () => {
-    const data = { title: 'Dartington pool survey', text: 'Help bring back Dartington\'s community pool. A five-minute survey:', url };
+    const data = { title: 'Meadowbrook community survey', text: 'Help bring back Dartington\'s community pool. A five-minute survey:', url };
     if (navigator.share) {
       try { await navigator.share(data); return; } catch { /* cancelled: fall through to copy */ }
     }

@@ -1,47 +1,70 @@
-// One response as one row of the working group's sheet.
+// One response as sheet rows: one row on "Responses", and one row per person in
+// the household on "People".
+//
+// "People" is there so the group can count individuals, not households, at each
+// frequency ("how many people would swim weekly?") with a pivot table, which is
+// what funders ask for. The area columns are repeated on it so people can be
+// counted by area too without a lookup.
 //
 // Column order is pinned by a test. Add columns at the end only: the group will
-// build pivot tables and charts on this tab, and those refer to columns by
+// build pivot tables and charts on these tabs, and those refer to columns by
 // letter.
 
+import { isWeeklyOrMore, POOL_NONE, VISIT_NONE } from './questions.ts';
 import type { SurveyAnswers } from './validate.ts';
 
 export const TAB = 'Responses';
+export const PEOPLE_TAB = 'People';
 
 export const HEADERS = [
   'Response ID',
   'Submitted',
   'Postcode sector',
   'Postcode district',
+  'LSOA code',
+  'LSOA name',
+  'Deprivation decile (IMD 2025, 1 = most deprived)',
   'Age group',
-  'Children in household',
+  'People in household',
+  'Adults',
   'Children under 5',
   'Children 5–8',
   'Children 9–12',
   'Children 13–17',
-  'Visits Meadowbrook',
-  'Visit frequency',
+  'Anyone visits Meadowbrook',
+  'People visiting weekly or more',
+  'People visiting at all',
   'Facilities used',
   'Facilities (other)',
   'Swims now at',
-  'Pools named',
   'Swims (other)',
-  'Swim frequency',
   'Travels to swim',
   'Would use new pool',
-  'Household users',
-  'Household frequency',
+  "People who'd use it weekly or more",
+  "People who'd use it at all",
   'Would use it for',
   'Use (other)',
-  'What might stop them',
-  'Barriers (other)',
   'Anything else',
-  'Likely regular',
+  'Likely regular household',
   'Source',
   'Survey version',
 ] as const;
 
+export const PEOPLE_HEADERS = [
+  'Response ID',
+  'Submitted',
+  'Person',
+  'Age band',
+  'Visits Meadowbrook',
+  'Swims now',
+  'Would use new pool',
+  'Postcode sector',
+  'LSOA code',
+  'Deprivation decile',
+] as const;
+
 export const LAST_COLUMN = columnLetter(HEADERS.length);
+export const PEOPLE_LAST_COLUMN = columnLetter(PEOPLE_HEADERS.length);
 
 export function columnLetter(n: number): string {
   let s = '';
@@ -60,7 +83,6 @@ export const text = (v: string | null | undefined): string => (v ? `'${v}` : '')
 
 const list = (v: string[]): string => v.join('; ');
 const yn = (v: boolean): string => (v ? 'Yes' : 'No');
-const n = (v: number | undefined): string => (v === undefined ? '' : String(v));
 
 /** "2026-12-10 17:42" in London time, which USER_ENTERED reads as a date-time. */
 export function londonStamp(d: Date): string {
@@ -72,36 +94,56 @@ export function londonStamp(d: Date): string {
 }
 
 export function responseRow(id: string, submittedAt: Date, a: SurveyAnswers): string[] {
+  const h = a.household;
+  const visiting = a.people.filter((p) => p.visit && p.visit !== VISIT_NONE);
+  const using = a.people.filter((p) => p.pool !== POOL_NONE);
   return [
     id,
     londonStamp(submittedAt),
     a.postcodeSector,
     a.postcodeDistrict,
+    a.lsoaCode ?? '',
+    a.lsoaName ?? '',
+    a.imdDecile === null ? '' : String(a.imdDecile),
     a.ageGroup,
-    yn(a.hasChildren),
-    n(a.children?.under5),
-    n(a.children?.age5to8),
-    n(a.children?.age9to12),
-    n(a.children?.age13to17),
+    String(a.people.length),
+    String(h.adults),
+    String(h.under5),
+    String(h.age5to8),
+    String(h.age9to12),
+    String(h.age13to17),
     yn(a.visitsMeadowbrook),
-    a.visitFrequency ?? '',
+    String(visiting.filter((p) => isWeeklyOrMore(p.visit)).length),
+    String(visiting.length),
     list(a.facilities),
     text(a.facilitiesOther),
     list(a.swimPlaces),
-    text(a.poolNames),
     text(a.swimPlacesOther),
-    a.swimFrequency ?? '',
     a.travelDistance ?? '',
     a.wouldUse,
-    list(a.household),
-    a.householdFrequency ?? '',
+    String(using.filter((p) => isWeeklyOrMore(p.pool)).length),
+    String(using.length),
     list(a.purposes),
     text(a.purposesOther),
-    list(a.barriers),
-    text(a.barriersOther),
     text(a.comments),
     yn(a.likelyRegular),
     a.source ?? '',
     a.surveyVersion,
   ];
+}
+
+export function peopleRows(id: string, submittedAt: Date, a: SurveyAnswers): string[][] {
+  const at = londonStamp(submittedAt);
+  return a.people.map((p) => [
+    id,
+    at,
+    p.label,
+    p.band === 'adults' ? 'Adult' : p.band === 'under5' ? 'Under 5' : p.band === 'age5to8' ? '5–8' : p.band === 'age9to12' ? '9–12' : '13–17',
+    p.visit ?? VISIT_NONE,
+    p.swim ?? "Doesn't swim",
+    p.pool,
+    a.postcodeSector,
+    a.lsoaCode ?? '',
+    a.imdDecile === null ? '' : String(a.imdDecile),
+  ]);
 }

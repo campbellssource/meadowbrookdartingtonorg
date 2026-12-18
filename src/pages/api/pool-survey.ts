@@ -6,6 +6,9 @@
 // is safe in Firestore and the next sync -- the next submission, or the hourly
 // job -- sends it.
 //
+// The full postcode is used once, here, to find the respondent's area and its
+// deprivation decile (lib/pool-survey/area.ts), and is never stored or logged.
+//
 // Takes JSON from the page's script. A form post (no JavaScript) also works on
 // the live site; it is redirected to the thank-you page or back with ?error=1.
 
@@ -17,6 +20,7 @@ import type { SurveyStore } from '../../lib/pool-survey/store.ts';
 import { googleSurveySheet, syncResponse, syncPending } from '../../lib/pool-survey/sheets.ts';
 import type { SurveySheetsApi } from '../../lib/pool-survey/sheets.ts';
 import { rateLimitLocal } from '../../lib/booking/cache.ts';
+import { lookupArea } from '../../lib/pool-survey/area.ts';
 
 export const prerender = false;
 
@@ -29,15 +33,22 @@ const PER_HOUR = 60;
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
-/** Form posts arrive flat: repeated keys for ticked boxes, children[under5] for counts. */
-function fromForm(form: FormData): Record<string, unknown> {
-  const out: Record<string, unknown> = { children: {} };
-  const multi = new Set(['facilities', 'swimPlaces', 'household', 'purposes', 'barriers']);
+/**
+ * Form posts arrive flat: repeated keys for ticked boxes, household[adults] for
+ * counts, people[adults-1][visit] for per-person answers.
+ */
+export function fromForm(form: FormData): Record<string, unknown> {
+  const out: Record<string, unknown> = { household: {}, people: {} };
+  const multi = new Set(['facilities', 'swimPlaces', 'purposes']);
   for (const [key, value] of form.entries()) {
     if (typeof value !== 'string') continue;
-    const child = /^children\[(\w+)\]$/.exec(key);
-    if (child) (out.children as Record<string, string>)[child[1]] = value;
-    else if (multi.has(key)) out[key] = [...((out[key] as string[]) ?? []), value];
+    const hh = /^household\[(\w+)\]$/.exec(key);
+    const person = /^people\[([\w-]+)\]\[(\w+)\]$/.exec(key);
+    if (hh) (out.household as Record<string, string>)[hh[1]] = value;
+    else if (person) {
+      const people = out.people as Record<string, Record<string, string>>;
+      (people[person[1]] ??= {})[person[2]] = value;
+    } else if (multi.has(key)) out[key] = [...((out[key] as string[]) ?? []), value];
     else out[key] = value;
   }
   return out;
@@ -46,6 +57,7 @@ function fromForm(form: FormData): Record<string, unknown> {
 export async function handle(
   request: Request, clientAddress: string | undefined,
   store: SurveyStore = firestoreSurveyStore, sheets: SurveySheetsApi = googleSurveySheet,
+  fetchFn: typeof fetch = fetch,
 ): Promise<Response> {
   const isForm = !(request.headers.get('content-type') ?? '').includes('application/json');
   const done = (ok: boolean) => isForm
@@ -71,9 +83,24 @@ export async function handle(
   if (!result.ok && 'bot' in result) return done(true); // told it worked; nothing stored
   if (!result.ok) return isForm ? done(false) : json(422, { ok: false, errors: result.errors });
 
+  const answers = result.answers;
+  const area = await lookupArea(result.fullPostcode, fetchFn);
+  if (area.status === 'not-found') {
+    const error = "We couldn't find that postcode. Please check it.";
+    return isForm ? done(false) : json(422, { ok: false, errors: { postcode: error } });
+  }
+  if (area.status === 'found') {
+    answers.lsoaCode = area.lsoaCode;
+    answers.lsoaName = area.lsoaName;
+    answers.imdDecile = area.imdDecile;
+  } else {
+    // Saved without the area rather than lost. Never logs the postcode.
+    console.warn('pool-survey: area lookup failed; saving without it', { reason: area.message });
+  }
+
   const id = newResponseId();
   try {
-    await store.create({ id, submittedAt: new Date(), answers: result.answers, sheet: newSync() });
+    await store.create({ id, submittedAt: new Date(), answers, sheet: newSync() });
   } catch (err) {
     console.error('pool-survey: could not save', err);
     return done(false);
