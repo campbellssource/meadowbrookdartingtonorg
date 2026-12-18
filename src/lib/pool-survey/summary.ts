@@ -1,12 +1,13 @@
 // Survey responses -> the numbers on /admin/pool-survey.
 //
 // Pure, so it is tested without a database. Mirrors the research plan's two
-// questions: who Meadowbrook reaches now (visitors, by postcode sector), and who
-// a pool would bring (would use it, and likely regulars).
+// questions: who Meadowbrook reaches now (visitors, by area), and who a pool
+// would bring (would use it, likely regulars). Frequencies are counted per
+// person, as the working group asked, not per household.
 
 import {
-  AGE_GROUPS, VISIT_FREQUENCY, FACILITIES, SWIM_PLACES, SWIM_FREQUENCY, TRAVEL_DISTANCE, WOULD_USE,
-  HOUSEHOLD_USERS, HOUSEHOLD_FREQUENCY, PURPOSES, BARRIERS,
+  AGE_GROUPS, VISIT_NONE, VISIT_FREQUENCY, FACILITIES, SWIM_PLACES, SWIM_NONE, SWIM_FREQUENCY,
+  TRAVEL_DISTANCE, WOULD_USE, POOL_NONE, POOL_FREQUENCY, PURPOSES, isWeeklyOrMore,
 } from './questions.ts';
 import type { SurveyResponse } from './store.ts';
 
@@ -14,30 +15,40 @@ export interface SectorRow {
   sector: string;
   district: string;
   total: number;
-  /** Visit Meadowbrook now: the existing catchment. */
+  /** Responses where someone visits Meadowbrook now: the existing catchment. */
   visitors: number;
   /** "Yes, definitely" or "Yes, probably". */
   wouldUse: number;
-  /** Would use it, and the household weekly or more. */
+  /** Would use it, and someone in the household weekly or more. */
   likelyRegular: number;
+  /** Living in an LSOA in England's 30% most deprived (IMD deciles 1–3). */
+  deprived: number;
 }
 
 export interface Tally { label: string; count: number }
+export interface Question { key: string; title: string; base: string; of: number; tallies: Tally[]; unit: 'responses' | 'people' }
 
 export interface Summary {
   total: number;
+  people: number;
   visitors: number;
   wouldUse: number;
   likelyRegular: number;
+  peopleWeeklyPool: number;
+  peopleAnyPool: number;
   withChildren: number;
   children: number;
-  nonSwimmers: number;
+  /** Responses from the 30% most deprived areas of England (deciles 1–3). */
+  mostDeprived: number;
+  areaKnown: number;
   firstAt: Date | null;
   lastAt: Date | null;
   sectors: SectorRow[];
-  questions: { key: string; title: string; base: string; tallies: Tally[]; of: number }[];
+  questions: Question[];
   others: { question: string; text: string }[];
   comments: { at: Date; sector: string; text: string }[];
+  /** Answers saved under an earlier version of the survey, not counted here. */
+  olderVersion: number;
 }
 
 export interface Range { from?: string | null; to?: string | null }
@@ -52,7 +63,7 @@ export function inRange(r: SurveyResponse, range: Range): boolean {
   return true;
 }
 
-/** Counts in the order the survey offers them, plus anything not in that list (old wording) at the end. */
+/** Counts in the order the survey offers them, plus anything not in that list at the end, biggest first. */
 function tally(values: string[], order: readonly string[]): Tally[] {
   const counts = new Map<string, number>();
   for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
@@ -63,67 +74,78 @@ function tally(values: string[], order: readonly string[]): Tally[] {
 }
 
 const YES = ['Yes, definitely', 'Yes, probably'];
+const DECILES = ['1 (most deprived)', '2', '3', '4', '5', '6', '7', '8', '9', '10 (least deprived)'];
+const decileLabel = (d: number | null) => (d === null ? 'Not known' : DECILES[d - 1]);
 
 export function summarise(all: SurveyResponse[], range: Range = {}): Summary {
-  const rs = all.filter((r) => inRange(r, range))
+  // v1 test answers (before the per-person questions) have no `people`; they
+  // would only exist on previews, and are left out rather than miscounted.
+  const current = all.filter((r) => Array.isArray(r.answers?.people));
+  const rs = current.filter((r) => inRange(r, range))
     .sort((a, b) => new Date(a.submittedAt).getTime() - new Date(b.submittedAt).getTime());
   const a = rs.map((r) => r.answers);
+  const people = a.flatMap((x) => x.people);
 
   const bySector = new Map<string, SectorRow>();
   for (const x of a) {
     const row = bySector.get(x.postcodeSector)
-      ?? { sector: x.postcodeSector, district: x.postcodeDistrict, total: 0, visitors: 0, wouldUse: 0, likelyRegular: 0 };
+      ?? { sector: x.postcodeSector, district: x.postcodeDistrict, total: 0, visitors: 0, wouldUse: 0, likelyRegular: 0, deprived: 0 };
     row.total += 1;
     if (x.visitsMeadowbrook) row.visitors += 1;
     if (YES.includes(x.wouldUse)) row.wouldUse += 1;
     if (x.likelyRegular) row.likelyRegular += 1;
+    if (x.imdDecile !== null && x.imdDecile <= 3) row.deprived += 1;
     bySector.set(x.postcodeSector, row);
   }
 
-  const visitors = a.filter((x) => x.visitsMeadowbrook);
-  const swimmers = a.filter((x) => x.swimFrequency !== null);
-  const users = a.filter((x) => x.householdFrequency !== null);
+  const visitorHouseholds = a.filter((x) => x.visitsMeadowbrook);
+  const swimmingHouseholds = a.filter((x) => x.travelDistance !== null);
+  const usingHouseholds = a.filter((x) => x.people.some((p) => p.pool !== POOL_NONE));
+  const visitPeople = people.filter((p) => p.visit !== null);
+  const swimPeople = people.filter((p) => p.swim !== null);
 
-  const q = (key: string, title: string, base: string, of: number, values: string[], order: readonly string[]) =>
-    ({ key, title, base, of, tallies: tally(values, order) });
+  const q = (key: string, title: string, base: string, of: number, values: string[], order: readonly string[], unit: Question['unit'] = 'responses'): Question =>
+    ({ key, title, base, of, tallies: tally(values, order), unit });
 
   const others: Summary['others'] = [];
   for (const x of a) {
     if (x.facilitiesOther) others.push({ question: 'Meadowbrook: other', text: x.facilitiesOther });
-    if (x.poolNames) others.push({ question: 'Pools named', text: x.poolNames });
-    if (x.swimPlacesOther) others.push({ question: 'Swims: other', text: x.swimPlacesOther });
+    if (x.swimPlacesOther) others.push({ question: 'Swims: somewhere else', text: x.swimPlacesOther });
     if (x.purposesOther) others.push({ question: 'Would use it for: other', text: x.purposesOther });
-    if (x.barriersOther) others.push({ question: 'Barriers: other', text: x.barriersOther });
   }
 
   return {
     total: a.length,
-    visitors: visitors.length,
+    people: people.length,
+    visitors: visitorHouseholds.length,
     wouldUse: a.filter((x) => YES.includes(x.wouldUse)).length,
     likelyRegular: a.filter((x) => x.likelyRegular).length,
-    withChildren: a.filter((x) => x.hasChildren).length,
-    children: a.reduce((n, x) => n + (x.children ? Object.values(x.children).reduce((s, c) => s + c, 0) : 0), 0),
-    nonSwimmers: a.filter((x) => x.swimPlaces.includes("I don't currently swim")).length,
+    peopleWeeklyPool: people.filter((p) => isWeeklyOrMore(p.pool)).length,
+    peopleAnyPool: people.filter((p) => p.pool !== POOL_NONE).length,
+    withChildren: a.filter((x) => x.people.some((p) => p.band !== 'adults')).length,
+    children: people.filter((p) => p.band !== 'adults').length,
+    mostDeprived: a.filter((x) => x.imdDecile !== null && x.imdDecile <= 3).length,
+    areaKnown: a.filter((x) => x.imdDecile !== null).length,
     firstAt: rs[0]?.submittedAt ? new Date(rs[0].submittedAt) : null,
     lastAt: rs.at(-1)?.submittedAt ? new Date(rs.at(-1)!.submittedAt) : null,
     sectors: [...bySector.values()].sort((x, y) => y.total - x.total || x.sector.localeCompare(y.sector)),
     questions: [
-      q('wouldUse', 'Would use a new pool', 'everyone', a.length, a.map((x) => x.wouldUse), WOULD_USE),
-      q('householdFrequency', 'How often the household would go', 'households that would use it', users.length, users.map((x) => x.householdFrequency!), HOUSEHOLD_FREQUENCY),
-      q('purposes', 'What they would use it for', 'households that would use it', users.length, users.flatMap((x) => x.purposes), PURPOSES),
-      q('barriers', 'What might stop them', 'everyone', a.length, a.flatMap((x) => x.barriers), BARRIERS),
-      q('household', 'Who in the household would use it', 'everyone', a.length, a.flatMap((x) => x.household), HOUSEHOLD_USERS),
+      q('wouldUse', 'Would use a new pool (the person answering)', 'everyone', a.length, a.map((x) => x.wouldUse), WOULD_USE),
+      q('pool', 'How often each person would use it', 'people in all households', people.length, people.map((p) => p.pool), [...POOL_FREQUENCY, POOL_NONE], 'people'),
+      q('purposes', 'What they would use it for', 'households where someone would use it', usingHouseholds.length, usingHouseholds.flatMap((x) => x.purposes), PURPOSES),
+      q('imd', 'Deprivation of the area they live in (IMD 2025 decile)', 'everyone', a.length, a.map((x) => decileLabel(x.imdDecile)), [...DECILES, 'Not known']),
+      q('swim', 'How often each person swims now', 'people in households that swim', swimPeople.length, swimPeople.map((p) => p.swim!), [...SWIM_FREQUENCY, SWIM_NONE], 'people'),
       q('swimPlaces', 'Where they swim now', 'everyone', a.length, a.flatMap((x) => x.swimPlaces), SWIM_PLACES),
-      q('swimFrequency', 'How often they swim', 'people who swim', swimmers.length, swimmers.map((x) => x.swimFrequency!), SWIM_FREQUENCY),
-      q('travelDistance', 'How far they travel to swim', 'people who swim', swimmers.length, swimmers.map((x) => x.travelDistance!), TRAVEL_DISTANCE),
-      q('visitFrequency', 'How often they visit Meadowbrook', 'Meadowbrook visitors', visitors.length, visitors.map((x) => x.visitFrequency!), VISIT_FREQUENCY),
-      q('facilities', 'What they use at Meadowbrook', 'Meadowbrook visitors', visitors.length, visitors.flatMap((x) => x.facilities), FACILITIES),
-      q('ageGroup', 'Age group', 'everyone', a.length, a.map((x) => x.ageGroup), AGE_GROUPS),
+      q('travelDistance', 'How far they travel to swim', 'households that swim', swimmingHouseholds.length, swimmingHouseholds.map((x) => x.travelDistance!), TRAVEL_DISTANCE),
+      q('visit', 'How often each person visits Meadowbrook', 'people in households that visit', visitPeople.length, visitPeople.map((p) => p.visit!), [...VISIT_FREQUENCY, VISIT_NONE], 'people'),
+      q('facilities', 'What they use at Meadowbrook', 'households that visit', visitorHouseholds.length, visitorHouseholds.flatMap((x) => x.facilities), FACILITIES),
+      q('ageGroup', 'Age group (the person answering)', 'everyone', a.length, a.map((x) => x.ageGroup), AGE_GROUPS),
       q('source', 'Where the link came from', 'everyone', a.length, a.map((x) => x.source ?? '(direct)'), []),
     ],
     others,
     comments: rs.filter((r) => r.answers.comments)
       .map((r) => ({ at: new Date(r.submittedAt), sector: r.answers.postcodeSector, text: r.answers.comments! }))
       .reverse(),
+    olderVersion: all.length - current.length,
   };
 }

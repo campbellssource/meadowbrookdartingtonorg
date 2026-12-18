@@ -1,19 +1,18 @@
 ---
-// The pool community survey.
+// The Meadowbrook community survey (spec/pool-survey/01-pool-survey.md).
 //
 // Not in the nav, and kept out of search engines. Linked from the pool page
-// (?src=pool-page); otherwise shared by QR code, link and word of mouth (schools, WhatsApp groups, Our
-// Dartington, a stall at Totnes Market). Add ?src=<channel> to a shared link --
-// ?src=ptfa, ?src=qr-market -- and the sheet records which channel each
-// response came from.
+// (?src=pool-hero, ?src=pool-page); otherwise shared by QR code, link and word
+// of mouth (schools, WhatsApp groups, Our Dartington, a stall at Totnes
+// Market). Add ?src=<channel> to a shared link -- ?src=ptfa, ?src=qr-market --
+// and the sheet records which channel each response came from.
 //
-// Questions live in lib/pool-survey/questions.ts. Spec: spec/pool-survey/01-pool-survey.md
+// Questions live in lib/pool-survey/questions.ts.
 import Layout from '../layouts/Layout.astro';
 import Choices from '../components/pool-survey/Choices.astro';
 import {
-  AGE_GROUPS, CHILD_BANDS, VISIT_FREQUENCY, FACILITIES, SWIM_PLACES, DONT_SWIM, SWIM_FREQUENCY,
-  TRAVEL_DISTANCE, WOULD_USE, HOUSEHOLD_USERS, NO_ONE, HOUSEHOLD_FREQUENCY, PURPOSES, BARRIERS,
-  NOTHING_STOPS, NAMED_POOLS, MAX_TEXT, MAX_SHORT, isClosed,
+  AGE_GROUPS, HOUSEHOLD_BANDS, MAX_PER_BAND, FACILITIES, SWIM_PLACES, NONE_SWIM, TRAVEL_DISTANCE,
+  WOULD_USE, PURPOSES, MAX_TEXT, MAX_SHORT, isClosed,
 } from '../lib/pool-survey/questions.ts';
 
 export const prerender = false;
@@ -23,20 +22,27 @@ const failed = Astro.url.searchParams.get('error') === '1';
 const source = (Astro.url.searchParams.get('src') ?? '').slice(0, 40);
 
 const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last bits'];
+
+/** One row per person, filled in by the script from the household question. */
+const personQuestions = [
+  { q: 'visit', show: 'visits', number: 5, legend: 'How often does each of you visit Meadowbrook?' },
+  { q: 'swim', show: 'swims', number: 8, legend: 'How often does each of you swim?' },
+  { q: 'pool', show: null, number: 11, legend: 'How often would each of you use a pool at Meadowbrook?' },
+];
 ---
 
 <Layout
-  title="Pool survey"
-  description="Help us bring Dartington's community pool back. A five-minute survey about Meadowbrook and swimming."
+  title="Meadowbrook community survey"
+  description="Do you know Meadowbrook? Do you enjoy swimming? A five-minute survey to help bring Dartington's community pool back."
   ogImage="/images/facilities/pool-og.jpg"
   bodyClass="zone-pool ps-page"
   noindex
 >
   <section class="mw-zone-hero ps-hero">
     <div class="mw-wrap">
-      <span class="mw-eyebrow">Pool survey &middot; about 5 minutes</span>
-      <h1>Help shape the pool</h1>
-      <p>Dartington&rsquo;s community pool at Meadowbrook has been closed since 2022. We&rsquo;re raising the money to rebuild it as a welcoming, accessible pool for people of all ages and abilities in Dartington, Totnes and the villages around.</p>
+      <span class="mw-eyebrow">Meadowbrook community survey &middot; about 5 minutes</span>
+      <h1>Do you know Meadowbrook? Do you enjoy swimming? Help&nbsp;us!</h1>
+      <p>We want to understand who already uses Meadowbrook, where people swim now, and who would use a new pool here, and how often. Your answers help us show funders who visits Meadowbrook and what the pool would mean locally.</p>
     </div>
   </section>
 
@@ -51,9 +57,9 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
       ) : (
         <>
           <div class="ps-intro">
-            <p>We want to understand who already uses Meadowbrook, where people swim now, and who would use a new pool here, and how often. Your answers help us show funders what the pool would mean locally.</p>
+            <p>Dartington&rsquo;s community pool at Meadowbrook has been closed since 2022. We&rsquo;re raising the money to rebuild it as a welcoming, accessible pool for people of all ages and abilities in Dartington, Totnes and the villages around.</p>
             <ul class="ps-promises">
-              <li><strong>Anonymous.</strong> We don&rsquo;t ask for your name or email.</li>
+              <li><strong>Anonymous.</strong> We don&rsquo;t ask for your name or email, and we don&rsquo;t keep your postcode.</li>
               <li><strong>One per household is ideal</strong>, but everyone&rsquo;s welcome to answer.</li>
               <li><a href="/facilities/pool">The latest on the pool project &rarr;</a></li>
             </ul>
@@ -86,10 +92,9 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
 
               <div class="ps-q" data-question="postcode" data-required="true">
                 <label class="ps-label" for="postcode"><span class="ps-num">1</span> What&rsquo;s your postcode?</label>
-                <p class="ps-hint">We only keep the first part and the first number after the space (for example <strong>TQ9 6</strong>), never your full postcode. It&rsquo;s how we map where people come from.</p>
+                <p class="ps-hint">It&rsquo;s how we map where people come from. We use it to find your local area, then delete it: we never keep your full postcode.</p>
                 <input class="ps-input ps-postcode" id="postcode" name="postcode" type="text" autocomplete="postal-code"
-                  autocapitalize="characters" spellcheck="false" maxlength="10" placeholder="e.g. TQ9 6" />
-                <p class="ps-keep" data-postcode-keep hidden></p>
+                  autocapitalize="characters" spellcheck="false" maxlength="10" placeholder="e.g. TQ9 6EJ" />
                 <p class="ps-error" data-error-for="postcode" role="alert" hidden></p>
               </div>
 
@@ -97,15 +102,15 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
                 <p class="ps-note" data-show="under18">If you&rsquo;re under 13, please ask a parent or carer to help you fill this in.</p>
               </Choices>
 
-              <Choices number={3} name="hasChildren" legend="Are there children under 18 in your household?" options={['Yes', 'No']} required />
-
-              <div class="ps-q ps-sub" data-show="children">
-                <p class="ps-label">How many in each age group?</p>
+              <div class="ps-q" data-question="household">
+                <p class="ps-label"><span class="ps-num">3</span> Who lives in your household?</p>
+                <p class="ps-hint">So we can ask about each person. Leave a box empty for none.</p>
                 <div class="ps-counts">
-                  {CHILD_BANDS.map(({ key, label }) => (
+                  {HOUSEHOLD_BANDS.map(({ key, label }) => (
                     <label class="ps-count">
                       <span>{label}</span>
-                      <input type="number" inputmode="numeric" min="0" max="20" step="1" name={`children[${key}]`} placeholder="0" />
+                      <input type="number" inputmode="numeric" min={key === 'adults' ? 1 : 0} max={MAX_PER_BAND} step="1"
+                        name={`household[${key}]`} placeholder={key === 'adults' ? '1' : '0'} />
                     </label>
                   ))}
                 </div>
@@ -116,10 +121,14 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
             <section class="ps-step" data-step="1" aria-labelledby="ps-step-1">
               <h2 id="ps-step-1" class="ps-step-title"><span>2 of 5</span> Meadowbrook today</h2>
 
-              <Choices number={4} name="visitsMeadowbrook" legend="Do you visit Meadowbrook now?" options={['Yes', 'No']} required />
+              <Choices number={4} name="visitsMeadowbrook" legend="Does anyone in your household visit Meadowbrook now?" options={['Yes', 'No']} required />
 
               <div data-show="visits">
-                <Choices number={5} name="visitFrequency" legend="How often do you visit?" options={VISIT_FREQUENCY} required />
+                <div class="ps-q ps-people-q" data-question="visit" data-required="true" data-person-q="visit">
+                  <p class="ps-label"><span class="ps-num">5</span> {personQuestions[0].legend}</p>
+                  <div class="ps-people" data-people-for="visit"></div>
+                  <p class="ps-error" data-error-for="visit" role="alert" hidden></p>
+                </div>
                 <Choices number={6} name="facilities" legend="What do you use or go to there?" options={FACILITIES} multiple>
                   <input class="ps-input ps-other" name="facilitiesOther" type="text" maxlength={MAX_SHORT} placeholder="Something else? Tell us here" aria-label="Something else you use at Meadowbrook" />
                 </Choices>
@@ -130,13 +139,16 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
             <section class="ps-step" data-step="2" aria-labelledby="ps-step-2">
               <h2 id="ps-step-2" class="ps-step-title"><span>3 of 5</span> Swimming now</h2>
 
-              <Choices number={7} name="swimPlaces" legend="Where do you swim at the moment?" options={SWIM_PLACES} multiple required exclusive={[DONT_SWIM]}>
-                <input class="ps-input ps-other" data-show="poolNames" name="poolNames" type="text" maxlength={MAX_SHORT} placeholder="Which pool or lido?" aria-label="Which pool or lido do you use?" />
-                <input class="ps-input ps-other" name="swimPlacesOther" type="text" maxlength={MAX_SHORT} placeholder="Somewhere else? Tell us here" aria-label="Somewhere else you swim" />
+              <Choices number={7} name="swimPlaces" legend="Where do you and your household swim at the moment?" options={SWIM_PLACES} multiple required exclusive={[NONE_SWIM]}>
+                <input class="ps-input ps-other" data-show="swimOther" name="swimPlacesOther" type="text" maxlength={MAX_SHORT} placeholder="Where else?" aria-label="Where else do you swim?" />
               </Choices>
 
               <div data-show="swims">
-                <Choices number={8} name="swimFrequency" legend="How often do you swim?" options={SWIM_FREQUENCY} required />
+                <div class="ps-q ps-people-q" data-question="swim" data-required="true" data-person-q="swim">
+                  <p class="ps-label"><span class="ps-num">8</span> {personQuestions[1].legend}</p>
+                  <div class="ps-people" data-people-for="swim"></div>
+                  <p class="ps-error" data-error-for="swim" role="alert" hidden></p>
+                </div>
                 <Choices number={9} name="travelDistance" legend="Roughly how far do you travel to swim?" options={TRAVEL_DISTANCE} required />
               </div>
             </section>
@@ -147,11 +159,14 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
 
               <Choices number={10} name="wouldUse" legend="If a new pool opened at Meadowbrook, would you use it?" options={WOULD_USE} required columns={1} />
 
-              <Choices number={11} name="household" legend="Who in your household would use it?" options={HOUSEHOLD_USERS} multiple required exclusive={[NO_ONE]} hint="Including you." />
+              <div class="ps-q ps-people-q" data-question="pool" data-required="true" data-person-q="pool">
+                <p class="ps-label"><span class="ps-num">11</span> {personQuestions[2].legend}</p>
+                <div class="ps-people" data-people-for="pool"></div>
+                <p class="ps-error" data-error-for="pool" role="alert" hidden></p>
+              </div>
 
-              <div data-show="householdUses">
-                <Choices number={12} name="householdFrequency" legend="How often do you think your household would use it?" options={HOUSEHOLD_FREQUENCY} required hint="All of you together: if one of you would go twice a week and another once a week, that's more than twice a week." />
-                <Choices number={13} name="purposes" legend="What would you use it for?" options={PURPOSES} multiple>
+              <div data-show="anyoneWould">
+                <Choices number={12} name="purposes" legend="What would you use it for?" options={PURPOSES} multiple>
                   <input class="ps-input ps-other" name="purposesOther" type="text" maxlength={MAX_SHORT} placeholder="Something else? Tell us here" aria-label="Something else you would use the pool for" />
                 </Choices>
               </div>
@@ -161,12 +176,8 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
             <section class="ps-step" data-step="4" aria-labelledby="ps-step-4">
               <h2 id="ps-step-4" class="ps-step-title"><span>5 of 5</span> Last bits</h2>
 
-              <Choices number={14} name="barriers" legend="What might stop you or your household using it?" options={BARRIERS} multiple exclusive={[NOTHING_STOPS]}>
-                <input class="ps-input ps-other" name="barriersOther" type="text" maxlength={MAX_SHORT} placeholder="Something else? Tell us here" aria-label="Something else that might stop you" />
-              </Choices>
-
               <div class="ps-q">
-                <label class="ps-label" for="comments"><span class="ps-num">15</span> Anything else you&rsquo;d like us to know about Meadowbrook or a new pool? <span class="ps-optional">(optional)</span></label>
+                <label class="ps-label" for="comments"><span class="ps-num">13</span> Anything else you&rsquo;d like us to know about Meadowbrook or a new pool? <span class="ps-optional">(optional)</span></label>
                 <p class="ps-hint">Please don&rsquo;t include names or contact details. If you&rsquo;d like to help, there are ways to get involved on the next page.</p>
                 <textarea class="ps-input" id="comments" name="comments" rows="5" maxlength={MAX_TEXT}></textarea>
               </div>
@@ -188,9 +199,13 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
 </Layout>
 
 <script>
-  // Progressive enhancement. Without JavaScript the form shows every question
-  // and posts normally; with it, it becomes five short steps with the skip logic
-  // applied as you go. The server re-applies the skip logic either way.
+  // Progressive enhancement. With JavaScript the form becomes five short steps,
+  // with the skip logic applied as you go, and one row per person for the
+  // frequency questions. The server re-applies the skip logic either way.
+  import {
+    roster, HOUSEHOLD_BANDS, VISIT_NONE, VISIT_FREQUENCY, SWIM_NONE, SWIM_FREQUENCY, POOL_NONE,
+    POOL_FREQUENCY, NONE_SWIM, SOMEWHERE_ELSE,
+  } from '../lib/pool-survey/questions.ts';
 
   const form = document.getElementById('pool-survey') as HTMLFormElement | null;
   if (form) {
@@ -207,22 +222,51 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
     const val = (name: string) => (form.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? '');
     const ticked = (name: string) => [...form.querySelectorAll<HTMLInputElement>(`input[name="${name}"]:checked`)].map((i) => i.value);
 
-    const DONT_SWIM = "I don't currently swim";
-    const NAMED = ['Local indoor swimming pool', 'Outdoor swimming pool or lido'];
-    const NO_ONE = 'No one in my household';
+    // ---- One row per person ----
+    const OPTIONS: Record<string, string[]> = {
+      visit: [...VISIT_FREQUENCY, VISIT_NONE],
+      swim: [...SWIM_FREQUENCY, SWIM_NONE],
+      pool: [...POOL_FREQUENCY, POOL_NONE],
+    };
+    const household = () => Object.fromEntries(HOUSEHOLD_BANDS.map(({ key }) => {
+      const v = (form!.elements.namedItem(`household[${key}]`) as HTMLInputElement).value;
+      return [key, v === '' ? (key === 'adults' ? 1 : 0) : Number(v)];
+    }));
+    function buildPeople() {
+      const people = roster(household());
+      form!.querySelectorAll<HTMLElement>('[data-people-for]').forEach((box) => {
+        const q = box.dataset.peopleFor!;
+        // Keep answers already given, by person key.
+        const kept = new Map([...box.querySelectorAll<HTMLSelectElement>('select')].map((s) => [s.dataset.person!, s.value]));
+        box.replaceChildren(...people.map((p) => {
+          const row = document.createElement('label');
+          row.className = 'ps-person';
+          const name = document.createElement('span');
+          name.textContent = p.label;
+          const select = document.createElement('select');
+          select.name = `people[${p.key}][${q}]`;
+          select.dataset.person = p.key;
+          select.className = 'ps-input';
+          select.append(new Option('Choose…', ''), ...OPTIONS[q].map((o) => new Option(o, o)));
+          select.value = kept.get(p.key) ?? '';
+          row.append(name, select);
+          return row;
+        }));
+      });
+      applyRules();
+    }
+    const personAnswers = (q: string) => [...form!.querySelectorAll<HTMLSelectElement>(`[data-people-for="${q}"] select`)].map((s) => s.value);
 
     // Which conditional blocks are showing, from the answers so far.
     function rules(): Record<string, boolean> {
       const places = ticked('swimPlaces');
-      const other = (form!.elements.namedItem('swimPlacesOther') as HTMLInputElement).value.trim();
-      const household = ticked('household');
+      const pool = personAnswers('pool');
       return {
         under18: val('ageGroup') === 'Under 18',
-        children: val('hasChildren') === 'Yes',
         visits: val('visitsMeadowbrook') === 'Yes',
-        poolNames: places.some((p) => NAMED.includes(p)),
-        swims: (places.length > 0 && !places.includes(DONT_SWIM)) || (places.length === 0 && other !== ''),
-        householdUses: household.length > 0 && !household.includes(NO_ONE),
+        swims: places.length > 0 && !places.includes(NONE_SWIM),
+        swimOther: places.includes(SOMEWHERE_ELSE),
+        anyoneWould: pool.some((v) => v && v !== POOL_NONE),
       };
     }
 
@@ -237,7 +281,7 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
       });
     }
 
-    // "I don't swim", "No one", "Nothing": ticking one clears the rest, and vice versa.
+    // "None of us swim": ticking it clears the rest, and vice versa.
     form.addEventListener('change', (e) => {
       const t = e.target as HTMLInputElement;
       if (t.type === 'checkbox' && t.checked) {
@@ -245,36 +289,24 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
         if (t.dataset.exclusive) group.forEach((i) => { if (i !== t) i.checked = false; });
         else group.forEach((i) => { if (i.dataset.exclusive) i.checked = false; });
       }
-      clearError(t.name);
+      const personQ = t.closest<HTMLElement>('[data-person-q]')?.dataset.personQ;
+      clearError(personQ ?? t.name);
       applyRules();
     });
-    // Child counts: start empty (empty counts as 0), and select the whole value
-    // on focus so typing replaces it rather than appending ("1" after "1" = 11).
+    form.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.name === 'postcode') clearError('postcode');
+      if (t.name.startsWith('household[')) buildPeople();
+    });
+
+    // Household counts: select the value on focus/click, so typing replaces it.
     form.querySelectorAll<HTMLInputElement>('.ps-count input').forEach((i) => {
       i.addEventListener('focus', () => i.select());
       i.addEventListener('click', () => i.select());
     });
-    form.addEventListener('input', (e) => {
-      const t = e.target as HTMLInputElement;
-      if (t.name === 'swimPlacesOther') applyRules();
-      if (t.name === 'postcode') { clearError('postcode'); showKeep(); }
-    });
 
-    // Postcode: show exactly what will be kept, and send only that.
     const pc = form.elements.namedItem('postcode') as HTMLInputElement;
-    const keep = form.querySelector<HTMLElement>('[data-postcode-keep]')!;
-    function sector(raw: string): string | null {
-      const s = raw.toUpperCase().replace(/[^A-Z0-9 ]/g, '').trim().replace(/\s+/g, ' ');
-      const out = '([A-Z]{1,2}[0-9][A-Z0-9]?)';
-      const m = new RegExp(`^${out} ([0-9])(?:[A-Z]{0,2})$`).exec(s)
-        ?? new RegExp(`^${out}([0-9])(?:[A-Z]{2})?$`).exec(s.replace(/ /g, ''));
-      return m ? `${m[1]} ${m[2]}` : null;
-    }
-    function showKeep() {
-      const s = sector(pc.value);
-      keep.hidden = !s;
-      if (s) keep.textContent = `We'll keep: ${s}`;
-    }
+    const fullPostcode = (raw: string) => /^[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2}$/.test(raw.toUpperCase().replace(/[^A-Z0-9]/g, ''));
 
     // ---- Errors ----
     function setError(name: string, message: string) {
@@ -292,8 +324,11 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
     }
 
     const MESSAGES: Record<string, string> = {
-      postcode: 'Please enter the first part of your postcode and the first number after the space, like TQ9 6.',
-      swimPlaces: "Please tick where you swim now, or that you don't.",
+      postcode: 'Please enter your full postcode, like TQ9 6EJ.',
+      swimPlaces: 'Please tick where you swim now, or that none of you do.',
+      visit: 'Please choose for each person.',
+      swim: 'Please choose for each person.',
+      pool: 'Please choose for each person.',
     };
 
     function checkStep(i: number): boolean {
@@ -302,8 +337,8 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
         if (q.closest('[data-show][hidden]')) return; // skipped by the logic
         const name = q.dataset.question!;
         let ok: boolean;
-        if (name === 'postcode') ok = sector(pc.value) !== null;
-        else if (name === 'swimPlaces') ok = ticked(name).length > 0 || (form!.elements.namedItem('swimPlacesOther') as HTMLInputElement).value.trim() !== '';
+        if (name === 'postcode') ok = fullPostcode(pc.value);
+        else if (q.dataset.personQ) ok = personAnswers(name).every((v) => v !== '');
         else ok = ticked(name).length > 0;
         if (ok) clearError(name);
         else { setError(name, MESSAGES[name] ?? 'Please answer this one.'); first ??= q; }
@@ -336,14 +371,17 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
         if (!checkStep(i)) { show(i, false); return; }
       }
       const fd = new FormData(form);
-      const body: Record<string, unknown> = { children: {} };
+      const body: Record<string, unknown> = { household: {}, people: {} };
       for (const [k, v] of fd.entries()) {
-        const child = /^children\[(\w+)\]$/.exec(k);
-        if (child) (body.children as Record<string, string>)[child[1]] = String(v);
-        else if (['facilities', 'swimPlaces', 'household', 'purposes', 'barriers'].includes(k)) body[k] = [...((body[k] as string[]) ?? []), String(v)];
+        const hh = /^household\[(\w+)\]$/.exec(k);
+        const person = /^people\[([\w-]+)\]\[(\w+)\]$/.exec(k);
+        if (hh) (body.household as Record<string, string>)[hh[1]] = String(v);
+        else if (person) {
+          const people = body.people as Record<string, Record<string, string>>;
+          (people[person[1]] ??= {})[person[2]] = String(v);
+        } else if (['facilities', 'swimPlaces', 'purposes'].includes(k)) body[k] = [...((body[k] as string[]) ?? []), String(v)];
         else body[k] = String(v);
       }
-      body.postcode = sector(pc.value); // never send the full postcode
       submit.disabled = true;
       submit.textContent = 'Sending…';
       clearError('_form');
@@ -370,7 +408,7 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
       submit.textContent = 'Send my answers';
     });
 
-    applyRules();
+    buildPeople();
     show(0, false);
   }
 </script>
@@ -378,7 +416,7 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
 <style is:global>
   .ps-page main { background: var(--bg); }
   .ps-hero { padding-bottom: var(--space-7); }
-  .ps-hero h1 { max-width: 16ch; }
+  .ps-hero h1 { max-width: 22ch; font-size: clamp(1.9rem, 4.6vw, 3.4rem); line-height: 1.12; }
   .ps-sect { padding-top: var(--space-6); }
   .ps-wrap { max-width: 760px; }
 
@@ -430,7 +468,7 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
   .ps-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   @media (max-width: 560px) {
     .ps-cols-2 { grid-template-columns: 1fr; }
-    .ps-chips, .ps-hint, .ps-sub, .ps-note, .ps-q .ps-input, .ps-keep, .ps-error { margin-left: 0 !important; }
+    .ps-chips, .ps-hint, .ps-sub, .ps-note, .ps-q .ps-input, .ps-counts, .ps-people, .ps-error { margin-left: 0 !important; }
   }
   .ps-chip { position: relative; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 12px 16px;
     border-radius: var(--r-md); background: #eef8fb; border: 2px solid transparent; cursor: pointer;
@@ -454,11 +492,18 @@ const steps = ['About you', 'Meadowbrook', 'Swimming now', 'A new pool', 'Last b
   .ps-q > .ps-input, .ps-q .ps-other { margin-left: 40px; width: calc(100% - 40px); }
   .ps-other { margin-top: 8px; }
   .ps-postcode { max-width: 220px; text-transform: uppercase; font-size: 1.15rem; letter-spacing: 0.06em; }
-  .ps-keep { margin: 8px 0 0 40px; font-weight: 700; color: #1098B7; }
 
-  .ps-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-  @media (max-width: 560px) { .ps-counts { grid-template-columns: repeat(2, 1fr); } }
-  .ps-count { display: grid; gap: 6px; font-size: 0.9rem; font-weight: 600; }
+  .ps-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-left: 40px; }
+  @media (max-width: 700px) { .ps-counts { grid-template-columns: repeat(2, 1fr); } }
+  .ps-count { display: grid; gap: 6px; font-size: 0.85rem; font-weight: 600; align-content: end; line-height: 1.25; }
+
+  /* One row per person: name, then a frequency dropdown. */
+  .ps-people { display: grid; gap: 8px; margin-left: 40px; }
+  .ps-person { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr; gap: 12px; align-items: center;
+    background: #eef8fb; border-radius: var(--r-md); padding: 8px 8px 8px 16px; font-weight: 600; }
+  .ps-person select { padding: 10px 12px; cursor: pointer; }
+  @media (max-width: 560px) { .ps-person { grid-template-columns: 1fr; gap: 6px; padding: 10px 12px; } }
+  .ps-invalid .ps-person { background: #fbeee9; }
   .ps-count input { padding: 12px; border-radius: var(--r-md); border: 2px solid #cfe9f1; font: inherit; font-size: 1.1rem; text-align: center; }
 
   .ps-error { color: var(--ember); font-weight: 600; margin: 8px 0 0 40px; font-size: 0.95rem; }

@@ -75,12 +75,12 @@ const keep = (extra: Record<string, string>) => {
 };
 ---
 
-<Layout title="Pool survey results" description="Pool survey results." noindex={true}>
+<Layout title="Community survey results" description="Community survey results." noindex={true}>
   <section class="mw-sect ps-adm">
     <div class="mw-wrap">
       <div class="ad-top">
         <div>
-          <span class="mw-eyebrow">Pool survey</span>
+          <span class="mw-eyebrow">Meadowbrook community survey</span>
           <h1>{s.total} response{s.total === 1 ? '' : 's'}</h1>
           {s.firstAt && <p class="ps-adm-range">{fmt(s.firstAt)} to {fmt(s.lastAt)}{(from || to) && ' (filtered)'}</p>}
         </div>
@@ -110,13 +110,15 @@ const keep = (extra: Record<string, string>) => {
         <span class="ps-adm-hint">Filter for a data cut, e.g. up to a funding deadline.</span>
       </form>
 
+      {s.olderVersion > 0 && <p class="ps-adm-hint">{s.olderVersion} test response{s.olderVersion === 1 ? '' : 's'} from the first version of the survey not counted.</p>}
+
       <div class="ps-tiles">
-        <div class="ps-tile"><strong>{s.total}</strong><span>Responses</span></div>
-        <div class="ps-tile"><strong>{pct(s.visitors, s.total)}%</strong><span>visit Meadowbrook now<br /><small>{s.visitors} people</small></span></div>
-        <div class="ps-tile ps-tile-blue"><strong>{pct(s.wouldUse, s.total)}%</strong><span>would definitely or probably use a pool<br /><small>{s.wouldUse} people</small></span></div>
-        <div class="ps-tile ps-tile-ink"><strong>{s.likelyRegular}</strong><span>likely regulars<br /><small>would use it, household weekly or more</small></span></div>
-        <div class="ps-tile"><strong>{s.withChildren}</strong><span>households with children<br /><small>{s.children} children counted</small></span></div>
-        <div class="ps-tile"><strong>{pct(s.nonSwimmers, s.total)}%</strong><span>don&rsquo;t swim at the moment<br /><small>{s.nonSwimmers} people</small></span></div>
+        <div class="ps-tile"><strong>{s.total}</strong><span>Responses<br /><small>{s.people} people in those households</small></span></div>
+        <div class="ps-tile"><strong>{pct(s.visitors, s.total)}%</strong><span>of households visit Meadowbrook now<br /><small>{s.visitors} households</small></span></div>
+        <div class="ps-tile ps-tile-blue"><strong>{pct(s.wouldUse, s.total)}%</strong><span>would definitely or probably use a pool<br /><small>{s.wouldUse} people answering</small></span></div>
+        <div class="ps-tile ps-tile-ink"><strong>{s.peopleWeeklyPool}</strong><span>people would swim weekly or more<br /><small>{s.peopleAnyPool} would use it at all</small></span></div>
+        <div class="ps-tile"><strong>{s.withChildren}</strong><span>households with children<br /><small>{s.children} children</small></span></div>
+        <div class="ps-tile"><strong>{pct(s.mostDeprived, s.areaKnown)}%</strong><span>live in England&rsquo;s 30% most deprived areas<br /><small>{s.mostDeprived} of {s.areaKnown} with a known area</small></span></div>
       </div>
 
       <div class="ps-map-card">
@@ -130,6 +132,7 @@ const keep = (extra: Record<string, string>) => {
             <button type="button" data-layer="visitors" aria-pressed="false">Visit Meadowbrook now</button>
             <button type="button" data-layer="wouldUse" aria-pressed="false">Would use the pool</button>
             <button type="button" data-layer="likelyRegular" aria-pressed="false">Likely regulars</button>
+            <button type="button" data-layer="deprived" aria-pressed="false">From the most deprived areas</button>
           </div>
         </div>
         <div id="ps-map" class="ps-map" aria-label="Map of responses by postcode sector"></div>
@@ -139,10 +142,10 @@ const keep = (extra: Record<string, string>) => {
         <details class="ps-sector-table">
           <summary>All {s.sectors.length} postcode sectors</summary>
           <table>
-            <thead><tr><th>Sector</th><th>Responses</th><th>Visit now</th><th>Would use</th><th>Likely regulars</th></tr></thead>
+            <thead><tr><th>Sector</th><th>Responses</th><th>Visit now</th><th>Would use</th><th>Likely regulars</th><th>Most deprived 30%</th></tr></thead>
             <tbody>
               {s.sectors.map((r) => (
-                <tr><td>{r.sector}</td><td>{r.total}</td><td>{r.visitors}</td><td>{r.wouldUse}</td><td>{r.likelyRegular}</td></tr>
+                <tr><td>{r.sector}</td><td>{r.total}</td><td>{r.visitors}</td><td>{r.wouldUse}</td><td>{r.likelyRegular}</td><td>{r.deprived}</td></tr>
               ))}
             </tbody>
           </table>
@@ -155,7 +158,7 @@ const keep = (extra: Record<string, string>) => {
           return (
             <section class="ps-qcard">
               <h3>{q.title}</h3>
-              <p class="ps-qbase">Out of {q.of} ({q.base}){q.tallies.reduce((n, t) => n + t.count, 0) > q.of && ', more than one answer allowed'}</p>
+              <p class="ps-qbase">{q.unit === 'people' ? 'Counted per person: ' : ''}out of {q.of} ({q.base}){q.tallies.reduce((n, t) => n + t.count, 0) > q.of && ', more than one answer allowed'}</p>
               {q.of === 0 ? <p class="ps-adm-hint">No answers yet.</p> : (
                 <ul class="ps-bars">
                   {q.tallies.map((t) => (
@@ -198,9 +201,9 @@ const keep = (extra: Record<string, string>) => {
   import L from 'leaflet';
   import 'leaflet/dist/leaflet.css';
 
-  type Row = { sector: string; total: number; visitors: number; wouldUse: number; likelyRegular: number;
+  type Row = { sector: string; total: number; visitors: number; wouldUse: number; likelyRegular: number; deprived: number;
     point: { lat: number; lng: number; approximate: boolean } | null };
-  type Layer = 'total' | 'visitors' | 'wouldUse' | 'likelyRegular';
+  type Layer = 'total' | 'visitors' | 'wouldUse' | 'likelyRegular' | 'deprived';
 
   const el = document.getElementById('ps-map');
   const raw = document.getElementById('ps-map-data')?.textContent;
@@ -215,8 +218,8 @@ const keep = (extra: Record<string, string>) => {
     L.circleMarker(MEADOWBROOK, { radius: 7, color: '#000', weight: 3, fillColor: '#F9D21E', fillOpacity: 1 })
       .addTo(map).bindTooltip('Meadowbrook', { permanent: true, direction: 'right', className: 'ps-mb-label' });
 
-    const COLOURS: Record<Layer, string> = { total: '#1098B7', visitors: '#74A953', wouldUse: '#20B9DB', likelyRegular: '#000000' };
-    const LABELS: Record<Layer, string> = { total: 'responses', visitors: 'visit Meadowbrook now', wouldUse: 'would use the pool', likelyRegular: 'likely regulars' };
+    const COLOURS: Record<Layer, string> = { total: '#1098B7', visitors: '#74A953', wouldUse: '#20B9DB', likelyRegular: '#000000', deprived: '#D9572B' };
+    const LABELS: Record<Layer, string> = { total: 'responses', visitors: 'visit Meadowbrook now', wouldUse: 'would use the pool', likelyRegular: 'likely regulars', deprived: 'from the 30% most deprived areas' };
     const group = L.layerGroup().addTo(map);
     const maxTotal = Math.max(1, ...rows.map((r) => r.total));
 
@@ -234,7 +237,8 @@ const keep = (extra: Record<string, string>) => {
         }).addTo(group).bindPopup(
           `<strong>${r.sector}</strong>${r.point!.approximate ? ' <em>(approximate)</em>' : ''}<br>`
           + `${r.total} response${r.total === 1 ? '' : 's'}<br>${r.visitors} visit Meadowbrook now<br>`
-          + `${r.wouldUse} would use the pool<br>${r.likelyRegular} likely regular${r.likelyRegular === 1 ? '' : 's'}`,
+          + `${r.wouldUse} would use the pool<br>${r.likelyRegular} likely regular${r.likelyRegular === 1 ? '' : 's'}<br>`
+          + `${r.deprived} from the 30% most deprived areas`,
         ).bindTooltip(`${r.sector}: ${n} ${LABELS[layer]}`);
       }
     }

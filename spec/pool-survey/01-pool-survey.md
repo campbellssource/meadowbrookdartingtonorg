@@ -1,4 +1,4 @@
-# 01 — Pool community survey
+# 01 — Meadowbrook community survey (the pool survey)
 
 The Pool Refurbishment Working Group's research plan ("DRA Community Mapping", Dec 2026)
 needs a survey that does two things:
@@ -15,6 +15,36 @@ It's built into the site rather than as a Google Form so it looks and feels like
 project and is easy to share, while responses still end up in a Google Sheet the group can
 work in.
 
+## v2: after the Totnes Town Council clerk's input (18 Dec 2026)
+
+Bex's marked-up copy of the preview, with the clerk's advice, asked for:
+
+| Ask | Built |
+|---|---|
+| Frame it as mapping users, not a pool design consultation | Retitled **Meadowbrook community survey**; heading "Do you know Meadowbrook? Do you enjoy swimming? Help us!"; purpose first, pool background second; "show funders **who visits Meadowbrook** and what the pool would mean" |
+| Keep the full postcode, to map pockets of deprivation (Bridgetown) | **Full postcode in, area out** (below). The full postcode is never stored. |
+| Q7: pick from named pools instead of typing | Totnes Pavilions, Kingsbridge LC, Dartmouth LC, Ashburton / Bovey Tracey / Buckfastleigh / Dartmouth / Salcombe outdoor pools, Devon Hills, river, sea, holiday, "another pool or somewhere else" (text) |
+| Frequencies per person, not per household (Q5, Q8, Q12) | Q3 is now **who lives in your household** (adults incl. you, and four child bands). Visit, swim and new-pool frequency are asked **per person**, one dropdown each. The old "who would use it" question is answered by those rows and is gone. A **People** tab in the sheet has one row per person. |
+| Delete the barriers question | Removed. |
+| "Stronger the **funding** case" | Done. |
+
+### Full postcode -> area and deprivation
+
+`lib/pool-survey/area.ts`. At submission the full postcode is looked up once on postcodes.io
+(`/postcodes/{pc}`) for its 2021 **LSOA** (Lower Layer Super Output Area, ~1,500 people). The
+LSOA's **IMD 2025 decile** comes from `src/data/imd2025-deciles.json`, built from MHCLG's
+*English indices of deprivation 2025, File 1* by `scripts/build-imd-deciles.py` (33,755 LSOAs).
+Stored: postcode sector, district, LSOA code and name, decile. **Not** stored or logged: the
+full postcode.
+
+- Unknown postcode (postcodes.io 404): sent back to be checked (almost always a typo).
+- postcodes.io down or slow (3 s): saved without the area rather than lost.
+- An LSOA is too big to identify a household with an age band, so the page can still say
+  "anonymous" and the privacy policy stays true. A full postcode (~15 households) could not.
+
+The results page adds a deprivation chart, a "from England's 30% most deprived areas" tile, and
+a map layer for it. v1 test responses (preview only) are left out and counted separately.
+
 ## Where things are
 
 | What | Where |
@@ -25,6 +55,7 @@ work in.
 | Validation and skip logic | `src/lib/pool-survey/validate.ts` (pure, tested) |
 | Sheet row | `src/lib/pool-survey/sheet-row.ts` (column order pinned by a test) |
 | Store | Firestore `poolSurveyResponses/{PS-XXXXXX}`, same database and identity as bookings |
+| Area lookup | `src/lib/pool-survey/area.ts`, with `src/data/imd2025-deciles.json` |
 | Sheet sync | `src/lib/pool-survey/sheets.ts` |
 | API | `POST /api/pool-survey`, `POST /api/pool-survey/cron/sync` |
 | Tests | `test/pool-survey.test.ts` |
@@ -42,7 +73,7 @@ For the working group, behind the admin Google sign-in.
 - **Date filter** (from/to, London days, inclusive) for data cuts such as the lottery deadline.
 - **Previews and local development:** admin sign-in doesn't work there, and the database holds only test answers, so the page opens without signing in, with a banner, and `?sample=1` shows 180 made-up responses (`lib/pool-survey/sample.ts`). Both are build-time checks; production always requires sign-in (pinned by a test).
 
-## Changes from the draft in the research plan
+## v1: changes from the draft in the research plan (some since superseded by v2, above)
 
 | Draft | Built | Why |
 |---|---|---|
@@ -98,7 +129,7 @@ after they're written:
 | Production | [Pool survey responses](https://docs.google.com/spreadsheets/d/1ce186U-dVmCPOQqLcAkXtftIcxxg3SYzII0E9yfT9Rw) | Cloud Run runtime SA, `589136616970-compute@developer.gserviceaccount.com` (as for the leaflet sheet) |
 | PR previews | [Pool survey responses (PREVIEW TEST)](https://docs.google.com/spreadsheets/d/1pWTMx0y_hSyfZrpl1duKt3DySO5mJSNdv6sC_6GEts8) | `site-preview-runtime@meadowbrookdartington.iam.gserviceaccount.com` |
 
-Both live in the same Drive folder as the Gift Aid register. Tab name: **Responses**.
+Both live in the same Drive folder as the Gift Aid register. Tabs: **Responses** (one row per response) and **People** (one row per person, with the area repeated, for pivots). Each tab is checked for the ID and appended independently; a response is synced once both have it. The test sheet also keeps the v1 test rows on **Responses (v1 tests)**.
 `POOL_SURVEY_SHEET_ID` is set by `deploy.yml` and `preview.yml`. Unset, sync is off and
 responses wait in Firestore.
 
@@ -106,7 +137,7 @@ responses wait in Firestore.
 Survey rows are anonymous (postcode sector, age band, ticked options). The runtime identity
 already writes the leaflet sheet; the same arrangement is proportionate here.
 
-The group can add their own columns, charts and pivot tables to the **right** of column AD or
+The group can add their own columns, charts and pivot tables to the **right** of the data or
 on other tabs. Appends never insert rows, so nothing they build moves.
 
 ### Human setup
