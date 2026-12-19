@@ -9,7 +9,7 @@ facilityType:
       - Comfortable seating
       - Natural lighting
       - Heating
-      - Kitchen access
+      - Sink, plates and cutlery (no kitchen)
       - Toilet facilities
       - Parking available
     bookingCategory: Lounge - Small room
@@ -27,7 +27,7 @@ facilityType:
       minNoticeHours: 0
       maxAdvanceDays: 180
       capacityNote: >-
-        Kitchen access and toilet facilities available. Parking on site is Dartington Hall Trust paid parking and is not included.
+        There's a sink, plates and cutlery, but no kitchen or cooking facilities. Toilets on site. Parking on site is Dartington Hall Trust paid parking and is not included.
       intakeQuestions:
         - key: use
           label: How do you intend to use the room?
