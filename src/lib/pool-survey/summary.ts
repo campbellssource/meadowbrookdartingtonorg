@@ -25,6 +25,18 @@ export interface SectorRow {
   deprived: number;
 }
 
+/** The same counts by LSOA (the small area the full postcode was looked up to). */
+export interface AreaRow {
+  code: string;
+  name: string | null;
+  imdDecile: number | null;
+  total: number;
+  visitors: number;
+  wouldUse: number;
+  likelyRegular: number;
+  deprived: number;
+}
+
 export interface Tally { label: string; count: number }
 export interface Question { key: string; title: string; base: string; of: number; tallies: Tally[]; unit: 'responses' | 'people' }
 
@@ -44,6 +56,9 @@ export interface Summary {
   firstAt: Date | null;
   lastAt: Date | null;
   sectors: SectorRow[];
+  areas: AreaRow[];
+  /** Responses saved without an area (postcodes.io was down at the time). */
+  areaUnknown: number;
   questions: Question[];
   others: { question: string; text: string }[];
   comments: { at: Date; sector: string; text: string }[];
@@ -98,6 +113,20 @@ export function summarise(all: SurveyResponse[], range: Range = {}): Summary {
     bySector.set(x.postcodeSector, row);
   }
 
+  const byArea = new Map<string, AreaRow>();
+  for (const x of a) {
+    if (!x.lsoaCode) continue;
+    const row = byArea.get(x.lsoaCode)
+      ?? { code: x.lsoaCode, name: x.lsoaName, imdDecile: x.imdDecile, total: 0, visitors: 0, wouldUse: 0, likelyRegular: 0, deprived: 0 };
+    row.name ??= x.lsoaName;
+    row.total += 1;
+    if (x.visitsMeadowbrook) row.visitors += 1;
+    if (YES.includes(x.wouldUse)) row.wouldUse += 1;
+    if (x.likelyRegular) row.likelyRegular += 1;
+    if (x.imdDecile !== null && x.imdDecile <= 3) row.deprived += 1;
+    byArea.set(x.lsoaCode, row);
+  }
+
   const visitorHouseholds = a.filter((x) => x.visitsMeadowbrook);
   const swimmingHouseholds = a.filter((x) => x.travelDistance !== null);
   const usingHouseholds = a.filter((x) => x.people.some((p) => p.pool !== POOL_NONE));
@@ -129,6 +158,8 @@ export function summarise(all: SurveyResponse[], range: Range = {}): Summary {
     firstAt: rs[0]?.submittedAt ? new Date(rs[0].submittedAt) : null,
     lastAt: rs.at(-1)?.submittedAt ? new Date(rs.at(-1)!.submittedAt) : null,
     sectors: [...bySector.values()].sort((x, y) => y.total - x.total || x.sector.localeCompare(y.sector)),
+    areas: [...byArea.values()].sort((x, y) => y.total - x.total || x.code.localeCompare(y.code)),
+    areaUnknown: a.filter((x) => !x.lsoaCode).length,
     questions: [
       q('wouldUse', 'Would use a new pool (the person answering)', 'everyone', a.length, a.map((x) => x.wouldUse), WOULD_USE),
       q('pool', 'How often each person would use it', 'people in all households', people.length, people.map((p) => p.pool), [...POOL_FREQUENCY, POOL_NONE], 'people'),
