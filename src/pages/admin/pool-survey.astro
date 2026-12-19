@@ -125,9 +125,13 @@ const keep = (extra: Record<string, string>) => {
         <div class="ps-map-head">
           <div>
             <h2>Where people are</h2>
-            <p>One circle per postcode sector, sized by the number of responses. Compare who Meadowbrook reaches now with who the pool would bring.</p>
+            <p id="ps-map-note">One circle per postcode sector, sized by the number of responses. Compare who Meadowbrook reaches now with who the pool would bring.</p>
           </div>
-          <div class="ps-layers" role="group" aria-label="What the circles show">
+          <div class="ps-views" role="group" aria-label="Map by">
+            <button type="button" data-view="sectors" aria-pressed="true">Postcode sectors</button>
+            <button type="button" data-view="areas" aria-pressed="false">Local areas (LSOAs)</button>
+          </div>
+          <div class="ps-layers" role="group" aria-label="What the map shows">
             <button type="button" data-layer="total" aria-pressed="true">All responses</button>
             <button type="button" data-layer="visitors" aria-pressed="false">Visit Meadowbrook now</button>
             <button type="button" data-layer="wouldUse" aria-pressed="false">Would use the pool</button>
@@ -135,9 +139,12 @@ const keep = (extra: Record<string, string>) => {
             <button type="button" data-layer="deprived" aria-pressed="false">From the most deprived areas</button>
           </div>
         </div>
-        <div id="ps-map" class="ps-map" aria-label="Map of responses by postcode sector"></div>
-        {unmapped.length > 0 && <p class="ps-adm-hint">Not on the map (location not found): {unmapped.join(', ')}.</p>}
-        <script type="application/json" id="ps-map-data" set:html={JSON.stringify(mapData)}></script>
+        <label class="ps-deprived-toggle"><input type="checkbox" id="ps-deprived" /> Outline England&rsquo;s 30% most deprived areas (IMD 2025, deciles 1&ndash;3)</label>
+        <div id="ps-map" class="ps-map" aria-label="Map of responses"></div>
+        {unmapped.length > 0 && <p class="ps-adm-hint">Sectors not on the map (location not found): {unmapped.join(', ')}.</p>}
+        <p class="ps-adm-hint" id="ps-areas-missing" hidden></p>
+        {s.areaUnknown > 0 && <p class="ps-adm-hint">{s.areaUnknown} response{s.areaUnknown === 1 ? ' has' : 's have'} no local area (the postcode lookup was down when they were sent), so {s.areaUnknown === 1 ? 'it is' : 'they are'} only in the sector view.</p>}
+        <script type="application/json" id="ps-map-data" set:html={JSON.stringify({ sectors: mapData, areas: s.areas }).replace(/</g, "\\u003c")}></script>
 
         <details class="ps-sector-table">
           <summary>All {s.sectors.length} postcode sectors</summary>
@@ -146,6 +153,17 @@ const keep = (extra: Record<string, string>) => {
             <tbody>
               {s.sectors.map((r) => (
                 <tr><td>{r.sector}</td><td>{r.total}</td><td>{r.visitors}</td><td>{r.wouldUse}</td><td>{r.likelyRegular}</td><td>{r.deprived}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+        <details class="ps-sector-table">
+          <summary>All {s.areas.length} local areas (LSOAs)</summary>
+          <table>
+            <thead><tr><th>LSOA</th><th>Deprivation decile</th><th>Responses</th><th>Visit now</th><th>Would use</th><th>Likely regulars</th></tr></thead>
+            <tbody>
+              {s.areas.map((r) => (
+                <tr><td>{r.name ?? r.code}{r.name && <small> {r.code}</small>}</td><td>{r.imdDecile ?? ''}</td><td>{r.total}</td><td>{r.visitors}</td><td>{r.wouldUse}</td><td>{r.likelyRegular}</td></tr>
               ))}
             </tbody>
           </table>
@@ -201,14 +219,20 @@ const keep = (extra: Record<string, string>) => {
   import L from 'leaflet';
   import 'leaflet/dist/leaflet.css';
 
-  type Row = { sector: string; total: number; visitors: number; wouldUse: number; likelyRegular: number; deprived: number;
-    point: { lat: number; lng: number; approximate: boolean } | null };
-  type Layer = 'total' | 'visitors' | 'wouldUse' | 'likelyRegular' | 'deprived';
+  type Counts = { total: number; visitors: number; wouldUse: number; likelyRegular: number; deprived: number };
+  type Row = Counts & { sector: string; point: { lat: number; lng: number; approximate: boolean } | null };
+  type Area = Counts & { code: string; name: string | null; imdDecile: number | null };
+  type Layer = keyof Counts;
+  type View = 'sectors' | 'areas';
+  type AreaFeature = { properties: { c: string; d: number | null } };
 
+  const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const el = document.getElementById('ps-map');
   const raw = document.getElementById('ps-map-data')?.textContent;
   if (el && raw) {
-    const rows = (JSON.parse(raw) as Row[]).filter((r) => r.point);
+    const data = JSON.parse(raw) as { sectors: Row[]; areas: Area[] };
+    const rows = data.sectors.filter((r) => r.point);
+    const areaRows = new Map(data.areas.map((a) => [a.code, a]));
     const MEADOWBROOK: [number, number] = [50.4449, -3.7091];
     const map = L.map(el, { scrollWheelZoom: false }).setView(MEADOWBROOK, 11);
     // This page sends Referrer-Policy: no-referrer (it is an admin page), and
@@ -219,11 +243,14 @@ const keep = (extra: Record<string, string>) => {
       maxZoom: 18, referrerPolicy: 'strict-origin',
     }).addTo(map);
 
-    // Circles in their own pane above the tiles; Meadowbrook above them, with its
-    // name on hover rather than covering the busiest circles; counts on top.
+    // Panes, bottom to top: area shading, circles, deprived outlines,
+    // Meadowbrook, counts (readable over everything, clicks pass through).
+    map.createPane('ps-areas').style.zIndex = '405';
     map.createPane('ps-circles').style.zIndex = '410';
+    map.createPane('ps-deprived').style.zIndex = '415';
     map.createPane('ps-home').style.zIndex = '420';
-    map.createPane('ps-labels').style.zIndex = '430'; // counts stay readable over the Meadowbrook dot
+    map.createPane('ps-labels').style.zIndex = '430';
+    map.getPane('ps-deprived')!.style.pointerEvents = 'none';
     L.marker(MEADOWBROOK, {
       pane: 'ps-home', keyboard: false,
       icon: L.divIcon({ className: 'ps-home', html: '<span></span>', iconSize: [18, 18] }),
@@ -231,11 +258,23 @@ const keep = (extra: Record<string, string>) => {
 
     const COLOURS: Record<Layer, string> = { total: '#1098B7', visitors: '#74A953', wouldUse: '#20B9DB', likelyRegular: '#000000', deprived: '#D9572B' };
     const LABELS: Record<Layer, string> = { total: 'responses', visitors: 'visit Meadowbrook now', wouldUse: 'would use the pool', likelyRegular: 'likely regulars', deprived: 'from the 30% most deprived areas' };
+    const NOTES: Record<View, string> = {
+      sectors: 'One circle per postcode sector (e.g. TQ9 6), sized by the number of responses. Compare who Meadowbrook reaches now with who the pool would bring.',
+      areas: 'Shaded by the number of responses in each local area (LSOA, about 1,500 people). Finer than sectors in towns, coarser in the countryside. Area edges are approximate.',
+    };
     const group = L.layerGroup().addTo(map);
-    const maxTotal = Math.max(1, ...rows.map((r) => r.total));
+    const outlines = L.layerGroup().addTo(map);
+    const maxSector = Math.max(1, ...rows.map((r) => r.total));
+    const maxArea = Math.max(1, ...data.areas.map((r) => r.total));
+    const label = (at: L.LatLngExpression, n: number) => L.marker(at, {
+      pane: 'ps-labels', interactive: false, keyboard: false,
+      icon: L.divIcon({ className: 'ps-count-label', html: String(n), iconSize: [String(n).length * 7 + 10, 16] }),
+    });
+    const popup = (title: string, r: Counts, extra = '') => `<strong>${esc(title)}</strong>${extra}<br>`
+      + `${r.total} response${r.total === 1 ? '' : 's'}<br>${r.visitors} visit Meadowbrook now<br>`
+      + `${r.wouldUse} would use the pool<br>${r.likelyRegular} likely regular${r.likelyRegular === 1 ? '' : 's'}`;
 
-    function draw(layer: Layer) {
-      group.clearLayers();
+    function drawSectors(layer: Layer) {
       // Biggest first, so smaller circles sit on top and can still be clicked.
       const shown = rows.filter((r) => r[layer] > 0).sort((a, b) => b[layer] - a[layer]);
       for (const r of shown) {
@@ -243,41 +282,96 @@ const keep = (extra: Record<string, string>) => {
         const at: [number, number] = [r.point!.lat, r.point!.lng];
         // Area proportional to count, scaled to the busiest sector's total so the
         // layers are comparable: a sector's visitors circle sits inside its total.
-        const radius = 5 + 26 * Math.sqrt(n / maxTotal);
+        const radius = 5 + 26 * Math.sqrt(n / maxSector);
         L.circleMarker(at, {
           pane: 'ps-circles', radius, color: COLOURS[layer], weight: 2, fillColor: COLOURS[layer], fillOpacity: 0.3,
           dashArray: r.point!.approximate ? '4 4' : undefined,
-        }).addTo(group).bindPopup(
-          `<strong>${r.sector}</strong>${r.point!.approximate ? ' <em>(approximate position)</em>' : ''}<br>`
-          + `${r.total} response${r.total === 1 ? '' : 's'}<br>${r.visitors} visit Meadowbrook now<br>`
-          + `${r.wouldUse} would use the pool<br>${r.likelyRegular} likely regular${r.likelyRegular === 1 ? '' : 's'}<br>`
-          + `${r.deprived} from the 30% most deprived areas`,
-        ).bindTooltip(`${r.sector}: ${n} ${LABELS[layer]}`);
-        // The count, readable without hovering; clicks pass through to the circle.
-        L.marker(at, {
-          pane: 'ps-labels', interactive: false, keyboard: false,
-          icon: L.divIcon({ className: 'ps-count-label', html: String(n), iconSize: [String(n).length * 7 + 10, 16] }),
-        }).addTo(group);
+        }).addTo(group).bindPopup(popup(r.sector, r, r.point!.approximate ? ' <em>(approximate position)</em>' : '')
+          + `<br>${r.deprived} from the 30% most deprived areas`)
+          .bindTooltip(`${esc(r.sector)}: ${n} ${LABELS[layer]}`);
+        label(at, n).addTo(group);
       }
     }
 
+    // Approximate LSOA shapes (scripts/build-lsoa-areas.py), fetched the first
+    // time they are needed.
+    let geo: Promise<{ features: AreaFeature[] }> | null = null;
+    const loadAreas = () => (geo ??= fetch('/data/lsoa-south-devon.geojson').then((r) => r.json()));
+
+    async function drawAreas(layer: Layer) {
+      const { features } = await loadAreas();
+      if (view !== 'areas' || current !== layer) return; // changed while loading
+      const onMap = new Set<string>();
+      L.geoJSON(features as any, {
+        pane: 'ps-areas',
+        style: (f: any) => {
+          const r = areaRows.get(f.properties.c);
+          const n = r ? r[layer] : 0;
+          return n > 0
+            ? { color: COLOURS[layer], weight: 1.5, fillColor: COLOURS[layer], fillOpacity: 0.15 + 0.6 * Math.sqrt(n / maxArea) }
+            : { color: '#5b6770', weight: 0.6, opacity: 0.5, fillOpacity: 0, interactive: false };
+        },
+        onEachFeature: (f: any, lyr: any) => {
+          const r = areaRows.get(f.properties.c);
+          if (!r) return;
+          onMap.add(r.code);
+          const decile = f.properties.d ? ` <em>(deprivation decile ${f.properties.d})</em>` : '';
+          lyr.bindPopup(popup(r.name ?? r.code, r, decile));
+          if (r[layer] > 0) {
+            lyr.bindTooltip(`${esc(r.name ?? r.code)}: ${r[layer]} ${LABELS[layer]}`);
+            label(lyr.getBounds().getCenter(), r[layer]).addTo(group);
+          }
+        },
+      }).addTo(group);
+      const missing = data.areas.filter((a) => !onMap.has(a.code)).map((a) => a.name ?? a.code);
+      const note = document.getElementById('ps-areas-missing')!;
+      note.hidden = missing.length === 0;
+      note.textContent = `Local areas outside the mapped part of South Devon: ${missing.join(', ')}.`;
+    }
+
+    async function drawOutlines(on: boolean) {
+      outlines.clearLayers();
+      if (!on) return;
+      const { features } = await loadAreas();
+      L.geoJSON(features.filter((f) => f.properties.d !== null && f.properties.d <= 3) as any, {
+        pane: 'ps-deprived', interactive: false,
+        style: { color: '#D9572B', weight: 2.5, dashArray: '6 4', fill: true, fillColor: '#D9572B', fillOpacity: 0.08 },
+      }).addTo(outlines);
+    }
+
+    let view: View = 'sectors';
+    let current: Layer = 'total';
+    function draw() {
+      group.clearLayers();
+      document.getElementById('ps-map-note')!.textContent = NOTES[view];
+      document.getElementById('ps-areas-missing')!.hidden = true;
+      if (view === 'sectors') drawSectors(current);
+      else drawAreas(current);
+    }
+
     function fit() {
-      if (rows.length === 0) return;
-      const bounds = L.latLngBounds(rows.map((r) => [r.point!.lat, r.point!.lng] as [number, number]).concat([MEADOWBROOK]));
-      map.fitBounds(bounds.pad(0.15), { maxZoom: 12 });
+      const pts: [number, number][] = rows.map((r) => [r.point!.lat, r.point!.lng]);
+      if (pts.length === 0) return;
+      map.fitBounds(L.latLngBounds(pts.concat([MEADOWBROOK])).pad(0.15), { maxZoom: 12 });
     }
     fit();
-    draw('total');
+    draw();
     // If the page's layout settles after the map is drawn (web fonts), Leaflet
     // still has the old size and leaves grey gaps: tell it, once loaded.
     window.addEventListener('load', () => { map.invalidateSize(); fit(); });
 
-    document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach((b) => {
-      b.addEventListener('click', () => {
-        document.querySelectorAll('[data-layer]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-        draw(b.dataset.layer as Layer);
-      });
-    });
+    const press = (sel: string, b: Element) => document.querySelectorAll(sel).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach((b) => b.addEventListener('click', () => {
+      press('[data-layer]', b);
+      current = b.dataset.layer as Layer;
+      draw();
+    }));
+    document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => {
+      press('[data-view]', b);
+      view = b.dataset.view as View;
+      draw();
+    }));
+    document.getElementById('ps-deprived')!.addEventListener('change', (e) => drawOutlines((e.target as HTMLInputElement).checked));
   }
 
   document.getElementById('ad-signout')?.addEventListener('click', async () => {
@@ -320,7 +414,12 @@ const keep = (extra: Record<string, string>) => {
   .ps-map-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 14px; }
   .ps-map-head h2 { font-size: 1.4rem; margin: 0 0 4px; }
   .ps-map-head p { margin: 0; color: var(--fg-soft); font-size: 14px; max-width: 60ch; }
-  .ps-layers { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ps-layers, .ps-views { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ps-views button { font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; border-radius: var(--r-md); border: 2px solid #1098B7; background: #fff; color: #0b6f86; cursor: pointer; }
+  .ps-views button[aria-pressed="true"] { background: #1098B7; color: #fff; }
+  .ps-deprived-toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 0 10px; cursor: pointer; }
+  .ps-deprived-toggle input { width: 18px; height: 18px; accent-color: #D9572B; }
+  .ps-sector-table small { color: var(--fg-mute); }
   .ps-layers button { font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; border-radius: 99px; border: 2px solid #000; background: #fff; cursor: pointer; }
   .ps-layers button[aria-pressed="true"] { background: #000; color: #fff; }
   .ps-map { height: 520px; border-radius: var(--r-lg); overflow: hidden; z-index: 0; }

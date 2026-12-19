@@ -42,6 +42,20 @@ full postcode.
 - An LSOA is too big to identify a household with an age band, so the page can still say
   "anonymous" and the privacy policy stays true. A full postcode (~15 households) could not.
 
+### Local areas on the results map
+
+The map has two views: **postcode sectors** (circles, as before) and **local areas** (LSOAs,
+shaded by count for the chosen layer, with counts). Either view can outline England's 30% most
+deprived areas (IMD 2025 deciles 1–3). LSOAs are finer than sectors in towns (Totnes has five
+in TQ9 5) and coarser in the countryside, so the two views complement each other.
+
+The shapes are `public/data/lsoa-south-devon.geojson` (293 LSOAs within 30 km of Meadowbrook,
+~250 KB, fetched only when needed), built by `scripts/build-lsoa-areas.py` from an extract of
+the ONS **National Statistics Postcode Lookup** (Nov 2026): each live postcode gets the land
+nearest it (Voronoi, capped at 1.5 km), merged by LSOA, simplified to 25 m. Approximate edges,
+no extra download. A response from an LSOA outside that area is listed under the map. Sample
+data uses real LSOAs for each sector, weighted by their postcodes, with real deciles.
+
 The results page adds a deprivation chart, a "from England's 30% most deprived areas" tile, and
 a map layer for it. v1 test responses (preview only) are left out and counted separately.
 

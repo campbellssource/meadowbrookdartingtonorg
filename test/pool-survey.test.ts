@@ -460,6 +460,19 @@ describe('results summary', () => {
     assert.equal(summarise(rs, { from: '2027-01-20', to: '2027-01-20' }).total, 1);
   });
 
+  test('by local area (LSOA), with responses that have no area counted apart', () => {
+    const s = summarise([
+      resp('PS-A', '2027-01-10T10:00:00Z', {}, { lsoaCode: 'E01020150', lsoaName: 'South Hams 005B', imdDecile: 6 }),
+      resp('PS-B', '2027-01-11T10:00:00Z', {}, { lsoaCode: 'E01020150', lsoaName: null, imdDecile: 6 }),
+      resp('PS-C', '2027-01-12T10:00:00Z', {}, { lsoaCode: 'E01020180', lsoaName: null, imdDecile: 2 }),
+      resp('PS-D', '2027-01-13T10:00:00Z'),
+    ]);
+    assert.deepEqual(s.areas.map((x) => [x.code, x.name, x.total, x.deprived]), [
+      ['E01020150', 'South Hams 005B', 2, 0], ['E01020180', null, 1, 1],
+    ]);
+    assert.equal(s.areaUnknown, 1);
+  });
+
   test('first-version test answers are left out, and counted as such', () => {
     const old = { id: 'PS-OLD', submittedAt: new Date(), answers: { postcodeSector: 'TQ9 6' }, sheet: newSync() } as unknown as SurveyResponse;
     const s = summarise([...rs, old]);
@@ -472,6 +485,25 @@ describe('results summary', () => {
     assert.ok(s.total > 150);
     assert.ok(s.sectors.length > 8);
     assert.ok(s.people > s.total);
+  });
+});
+
+describe('local area shapes for the map', () => {
+  const geo = JSON.parse(readFileSync('public/data/lsoa-south-devon.geojson', 'utf8'));
+  const codes = new Set(geo.features.map((f: { properties: { c: string } }) => f.properties.c));
+
+  test('covers the area around Meadowbrook, with each area\'s deprivation decile', () => {
+    assert.ok(geo.features.length > 250);
+    for (const code of ['E01020150', 'E01020180', 'E01020157']) assert.ok(codes.has(code), code);
+    for (const f of geo.features) {
+      assert.match(f.properties.c, /^E01\d{6}$/);
+      assert.equal(f.properties.d, imdDecile(f.properties.c));
+      assert.ok(['Polygon', 'MultiPolygon'].includes(f.geometry.type));
+    }
+  });
+
+  test('every LSOA in the sample data is on the map', () => {
+    for (const r of sampleResponses()) assert.ok(codes.has(r.answers.lsoaCode!), r.answers.lsoaCode!);
   });
 });
 
