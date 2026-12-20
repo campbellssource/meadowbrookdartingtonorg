@@ -59,8 +59,41 @@ import Layout from '../../layouts/Layout.astro';
     </div>
   </section>
 
+  <!-- GRANTS WON -->
+  <section class="mw-sect" style="background: var(--bg-elevated);">
+    <div class="mw-wrap">
+      <span class="mw-eyebrow">Track record</span>
+      <h2>Grants we&rsquo;ve already won</h2>
+      <p class="pool-grants-intro">Funders have already backed the groundwork for the new pool. These three grants, worth <strong>&pound;93,177</strong> in total, were all spent in full and delivered what they promised.</p>
+      <div class="pool-grants">
+        <article class="pool-grant">
+          <span class="pool-grant-amount">&pound;44,733</span>
+          <h3>Green Impact Fund</h3>
+          <span class="pool-grant-funder">Devon County Council &middot; 2024</span>
+          <p class="pool-grant-for">Solar panels and battery storage on the pavilion roof</p>
+          <p>Paid for a 36 kWp array of about 80 panels and 49 kWh of batteries, installed by Bloom Renewables, a village firm, in March 2025. It now supplies 46% of the site&rsquo;s electricity, has saved about &pound;9,050 on bills so far and cuts about 7.3 tonnes of CO<sub>2</sub>e a year. It will power the heat pumps that warm the new pool.</p>
+        </article>
+        <article class="pool-grant">
+          <span class="pool-grant-amount">&pound;38,444</span>
+          <h3>Community Energy Fund</h3>
+          <span class="pool-grant-funder">Department for Energy Security and Net Zero, through the South West Net Zero Hub &middot; 2024</span>
+          <p class="pool-grant-for">Feasibility study for a community energy hub at Meadowbrook</p>
+          <p>Showed that solar and batteries are viable across Meadowbrook and the neighbouring schools, and that a shared heat network is possible. 90% of around 200 residents who voted backed the plans. The study produced our decarbonisation plan and led directly to the Green Impact Fund award.</p>
+        </article>
+        <article class="pool-grant">
+          <span class="pool-grant-amount">&pound;10,000</span>
+          <h3>Community Resilience Grant</h3>
+          <span class="pool-grant-funder">South Hams District Council &middot; 2024&ndash;25</span>
+          <p class="pool-grant-for">Technical design for the new pool</p>
+          <p>Paid Andrew Kirby Architects to turn the planning drawings into a buildable design: a 25-metre pool with step entry for toddlers and wheelchair users, heated by solar-powered heat pumps. That design won planning permission, unlocked &pound;88,459 of Section 106 funding and was independently costed in August 2026.</p>
+        </article>
+      </div>
+      <p class="pool-grants-note">The energy grants also support our <a href="/energy-hub">community energy hub &rarr;</a></p>
+    </div>
+  </section>
+
   <!-- THE NEW POOL -->
-  <section class="mw-sect tall" style="background: var(--bg-elevated);">
+  <section class="mw-sect tall">
     <div class="mw-wrap">
       <span class="mw-eyebrow">Looking forward</span>
       <h2>Plans for the new pool</h2>
@@ -463,8 +496,64 @@ import Layout from '../../layouts/Layout.astro';
     aspect-ratio: 16/9;
   }
 
+  /* ---- Grants won ---- */
+  .pool-grants-intro {
+    max-width: 60ch;
+    line-height: 1.7;
+    margin-bottom: var(--space-6);
+  }
+  .pool-grants {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-5);
+  }
+  .pool-grant {
+    background: var(--bg);
+    border-radius: var(--r-lg);
+    padding: var(--space-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .pool-grant-amount {
+    font-family: var(--font-display);
+    font-size: 2.2rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    color: var(--accent);
+  }
+  .pool-grant h3 {
+    font-family: var(--font-body);
+    font-size: 1.2rem;
+    font-weight: 700;
+    margin: var(--space-3) 0 0;
+  }
+  .pool-grant-funder {
+    font-size: 0.85rem;
+    opacity: 0.7;
+  }
+  .pool-grant-for {
+    font-weight: 600;
+    margin: var(--space-3) 0 0;
+  }
+  .pool-grant p {
+    font-size: 0.92rem;
+    line-height: 1.6;
+  }
+  .pool-grants-note {
+    margin-top: var(--space-5);
+    font-size: 0.95rem;
+  }
+  .pool-grants-note a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
   /* ---- Responsive ---- */
   @media (max-width: 900px) {
+    .pool-grants { grid-template-columns: 1fr; }
     .pool-update { grid-template-columns: 1fr; gap: var(--space-6); }
     .pool-photo-grid { grid-template-columns: repeat(2, 1fr); }
     .pool-milestones { grid-template-columns: repeat(2, 1fr); }
