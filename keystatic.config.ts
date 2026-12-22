@@ -116,7 +116,7 @@ export default config({
             location: fields.text({ label: 'Location' }),
             area: fields.select({
               label: 'Area',
-              options: [{ label: 'DRA', value: 'DRA' }, { label: 'Pizza Logica', value: 'Pizza Logica' }],
+              options: ['DRA', 'Things Happen Here', 'Pizza Logica'].map((v) => ({ label: v, value: v })),
               defaultValue: 'DRA',
             }),
           }),

@@ -4,20 +4,22 @@
 //   1. Any test in Firestore that has not reached the sheet is appended
 //      (idempotently, by Test ID). This is what makes "a Sheets outage never
 //      loses a test" true rather than just "it is in Firestore somewhere".
-//   2. If no test has been logged for `overdue_days` (Settings, default 8),
-//      email the H&S team once, then every 7 days until one is.
-//   3. On Thursdays, remind whoever the Rota tab has down for the call point
-//      due tomorrow (unless someone has already tested this week).
+//   2. If a Friday's test is still not logged `overdue_alert_days` later
+//      (Settings, default 2: Sunday), email the H&S team, once per missed Friday.
+//   3. On Thursdays, remind the group the Rota tab has down for the call point
+//      due tomorrow, by Chat (DRA) or email with a sign-in link (the businesses),
+//      unless this week already has a test.
 
 import type { APIRoute } from 'astro';
 import { authoriseCron } from '../../../../lib/booking/cron-auth.ts';
 import { canonicalOrigin } from '../../../../lib/booking/env.ts';
 import { send } from '../../../../lib/booking/email.ts';
-import { appendResponse, getRota, getSettings } from '../../../../lib/fire-test/sheet.ts';
+import { appendResponse, getRota, getSettings, getTesters } from '../../../../lib/fire-test/sheet.ts';
+import { chatConfigured, postChat } from '../../../../lib/fire-test/chat.ts';
 import { getContent } from '../../../../lib/fire-test/content.ts';
 import {
   claimOverdueEmail, claimRotaReminder, claimSheetSync, lastTestedByCallPoint, markOverdueEmailed,
-  markRotaReminded, recentTests, markSheet, overdueState, releaseOverdueEmail, releaseRotaReminder,
+  markRotaReminded, recentTests, recordLink, markSheet, overdueState, releaseOverdueEmail, releaseRotaReminder,
   unsyncedTests,
 } from '../../../../lib/fire-test/store.ts';
 import { runDaily } from '../../../../lib/fire-test/service.ts';
@@ -38,7 +40,8 @@ const handler: APIRoute = async ({ request, url }) => {
       now: () => new Date(),
       rota: {
         getRota, callPoints: async () => (await getContent()).callPoints, lastTestedByCallPoint,
-        claimRotaReminder, markRotaReminded, releaseRotaReminder,
+        claimRotaReminder, markRotaReminded, releaseRotaReminder, getTesters, recordLink,
+        ...(chatConfigured() ? { postChat } : {}),
       },
     }, `${canonicalOrigin(url.origin)}/fire-alarm-test`);
     console.log('cron/fire-test: done', { ...report, via: auth.via });

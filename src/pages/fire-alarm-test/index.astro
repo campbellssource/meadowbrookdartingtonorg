@@ -145,7 +145,7 @@ const meKnown = !!(who?.name && meOrg);
           <div class="fa-due">
             <span class="fa-due-label">Next call point due</span>
             <span class="fa-due-value">{due ? `${due.no} – ${due.location}` : '—'}</span>
-            {due?.area === 'Pizza Logica' && <span class="fa-due-note">In Pizza Logica's area: let them know before you test.</span>}
+            {due && due.area !== 'DRA' && due.area !== who.org && <span class="fa-due-note">In {due.area}'s area: let them know before you test.</span>}
           </div>
 
           <div class="fa-code" aria-label="Alarm panel code">

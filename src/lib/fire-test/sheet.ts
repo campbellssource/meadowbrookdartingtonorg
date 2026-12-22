@@ -103,9 +103,10 @@ export function parseTesters(rows: string[][]): Tester[] {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
- * Rows under the header `Name, Email, Organisation, Call points, Active`.
+ * Rows under the header `Name, Email or Chat, Organisation, Call points, Active`.
+ * The word "Chat" in place of an address posts to the Facilities Chat space.
  * Call points: numbers separated by commas or spaces ("16, 21"), or "All";
- * blank also means all. Rows without a valid email are skipped. Active blank
+ * blank also means all. Rows with neither are skipped. Active blank
  * counts as active, so a new row works without ticking anything.
  */
 export function parseRota(rows: string[][]): RotaEntry[] {
@@ -113,37 +114,41 @@ export function parseRota(rows: string[][]): RotaEntry[] {
     .map((r) => {
       const cps = (r[3] ?? '').trim();
       const active = (r[4] ?? '').trim();
+      const contact = (r[1] ?? '').trim().toLowerCase();
+      const channel = /^(google )?chat$/.test(contact) ? 'chat' as const : 'email' as const;
       return {
         name: (r[0] ?? '').trim(),
-        email: (r[1] ?? '').trim().toLowerCase(),
+        channel,
+        email: channel === 'chat' ? '' : contact,
         organisation: (r[2] ?? '').trim(),
         callPoints: !cps || /^all$/i.test(cps) ? 'all' as const
           : cps.split(/[\s,;\/&]+|\band\b/i).map((x) => x.trim()).filter((x) => /^\d+$/.test(x)),
         active: active === '' || truthy(active),
       };
     })
-    .filter((e) => EMAIL_RE.test(e.email));
+    .filter((e) => e.channel === 'chat' || EMAIL_RE.test(e.email));
 }
 
 export interface FireSettings {
   /** Shown only to a valid session. Null if the cell is empty. */
   panelCode: string | null;
   alertEmail: string;
-  overdueDays: number;
+  /** Days after a missed Friday before H&S is emailed. */
+  overdueAlertDays: number;
 }
 
 export const DEFAULT_ALERT_EMAIL = 'healthandsafety@meadowbrookdartington.org';
-export const DEFAULT_OVERDUE_DAYS = 8;
+export const DEFAULT_OVERDUE_ALERT_DAYS = 2;
 
 /** Key/value rows under a `Key, Value` header. Unknown keys are ignored. */
 export function parseSettings(rows: string[][]): FireSettings {
   const map = new Map(rows.slice(1).map((r) => [(r[0] ?? '').trim().toLowerCase(), (r[1] ?? '').trim()]));
-  const days = Number.parseInt(map.get('overdue_days') ?? '', 10);
+  const days = Number.parseInt(map.get('overdue_alert_days') ?? '', 10);
   const alert = map.get('alert_email') ?? '';
   return {
     panelCode: map.get('panel_code') || null,
     alertEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(alert) ? alert : DEFAULT_ALERT_EMAIL,
-    overdueDays: Number.isFinite(days) && days > 0 ? days : DEFAULT_OVERDUE_DAYS,
+    overdueAlertDays: Number.isFinite(days) && days > 0 ? days : DEFAULT_OVERDUE_ALERT_DAYS,
   };
 }
 

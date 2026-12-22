@@ -129,13 +129,16 @@ once every 8 weeks.
 | No. | Location | Area |
 |---|---|---|
 | 2 | Main entrance | DRA |
-| 12 | Pool side fire exit | DRA |
-| 15 | Road side fire exit | DRA |
-| 16 | Restaurant entrance | Pizza Logica |
-| 21 | Restaurant side door | Pizza Logica |
 | 23 | Top of stairs | DRA |
 | 27 | Studio fire exit | DRA |
 | 29 | Lounge fire exit | DRA |
+| 12 | Pool side fire exit | Things Happen Here |
+| 15 | Road side fire exit | Things Happen Here |
+| 16 | Restaurant entrance | Pizza Logica |
+| 21 | Restaurant side door | Pizza Logica |
+
+Listed by group, because ties in the rotation go to list order: four DRA weeks, then two for
+Things Happen Here, then two for Pizza Logica.
 
 Held in Keystatic (number, location, area) so a change to the building doesn't need a deploy.
 The call point select shows "No. – Location", ordered as above. Testing 16 or 21 means going into
@@ -188,8 +191,8 @@ Manager), never by name or path.
 |---|---|---|
 | `Responses` | One row per test, append-only | The site only |
 | `Testers` | External allowlist | H&S lead |
-| `Rota` | Who looks after which call points: `Name`, `Email`, `Organisation`, `Call points` (`16, 21` or `All`), `Active` | H&S lead |
-| `Settings` | `panel_code` (incl. the keypad hint), `alert_email`, `overdue_days` (8) | H&S lead |
+| `Rota` | Which group looks after which call points: `Name`, `Email or Chat`, `Organisation`, `Call points` (`16, 21` or `All`), `Active` | H&S lead |
+| `Settings` | `panel_code` (incl. the keypad hint), `alert_email`, `overdue_alert_days` (2) | H&S lead |
 | `Summary` | Formulas: last tested per call point, next due, tests per month | — |
 
 **Permissions:**
@@ -215,22 +218,34 @@ To `healthandsafety@meadowbrookdartington.org` (from `Settings.alert_email`):
 1. **Fault reported**: sent immediately when any check is No. Includes the full entry, and leads
    with who tested (name in the subject and the first line).
 2. **Test overdue**: daily Cloud Scheduler job (`/api/fire-test/cron/overdue`, `authoriseCron`).
-   If no test for `overdue_days`, send once, then again every 7 days until a test is logged.
-   It lists the last 5 tests (tester's name in bold, organisation, call point, Pass/Fail) and
-   links to the page.
+   Tests are due on Fridays, and one test in a Monday-to-Sunday week covers that week's Friday. If
+   there is none `overdue_alert_days` after the Friday (2: Sunday evening), send once for that
+   Friday. A gap that goes on is therefore emailed about every Sunday. It says which call point and
+   group are waiting, lists the last 5 tests (tester's name in bold, organisation, call point,
+   Pass/Fail) and links to the page.
 3. **Magic link** to external testers.
 
-To the people on the `Rota` tab:
+To the group on the `Rota` tab:
 
-4. **Your turn** (rota reminder): the same daily job, on **Thursdays** only (20:00 London). It
-   works out the call point due on Friday, the same way the page does (longest since tested, from
-   Firestore), and emails each active person whose `Call points` include it or say `All`: the call
-   point, when it was last tested, a note to tell the business if it's in their area, and a link
-   to the page. Nobody on the rota for that call point: it goes to `Settings.alert_email` instead,
-   saying so. No reminder if a test has been logged in the last 6 days. Each Friday is reminded
-   about at most once (`fireTestState/rota`, with a send lease like the overdue email's). This is
-   what lets Things Happen Here and Pizza Logica test only when their own call points come round.
-   A person on the rota who signs in by email link also needs a `Testers` row.
+4. **Your turn** (rota reminder): the same daily job, on **Thursdays** only (20:00 London). DRA,
+   Things Happen Here and Pizza Logica share one round robin of all 8 call points. The job works out
+   the call point due on Friday, the same way the page does (longest since tested, from Firestore),
+   and reminds the group whose `Call points` include it:
+   - **DRA**: `Chat` in the email column. A plain-text post in the Facilities Google Chat space,
+     asking people to react 🙋 (I'll do it) or ✅ (done). Sent by an incoming webhook
+     (`FIRE_TEST_CHAT_WEBHOOK_URL`, a secret), the pattern `ttlock-calendar-integration` uses. If
+     the webhook isn't set or fails, facilities@ is emailed instead, which reaches the same space.
+     The post never has a sign-in link: the space signs in with Google.
+   - **The businesses**: an email to each person, with their own sign-in link, single use, valid 7
+     days (until the next reminder; an asked-for link is still 15 minutes). Being on the `Rota` does
+     not let anyone in: the address must also be `Active` on `Testers`, checked when the link is
+     sent and again when it's used. If it isn't, they get the reminder without a link and `it@` is
+     told.
+
+   A call point that isn't tested stays due, so the same group is reminded the next week. Nobody on
+   the rota for it: it goes to `Settings.alert_email` instead, saying so. No reminder if the week
+   already has a test. Each Friday is reminded about at most once (`fireTestState/rota`, with a send
+   lease like the overdue email's).
 
 Failures sending any of these → `it@` as for bookings.
 
@@ -270,7 +285,8 @@ None outstanding.
 - [ ] A domain user who isn't Michael can edit `Testers` but not `Responses`
 - [ ] Submission writes to Firestore and the sheet, with email from the session, not the form
 - [ ] A "No" answer emails healthandsafety@ within a minute
-- [ ] Overdue email sends after 8 days with no test, and not before
+- [ ] Overdue email sends 2 days after a Friday with no test that week, and not before
+- [ ] Thursday reminder reaches only the group whose call point is due: Chat for DRA, email with a sign-in link for the businesses
 - [ ] Moving the sheet within the H&S shared drive doesn't break submissions
 - [ ] QR sign printed and fixed by the main panel
 - [ ] Magic-link path tested end to end with Michael's personal email

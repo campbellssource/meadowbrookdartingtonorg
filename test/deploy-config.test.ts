@@ -66,6 +66,7 @@ const DELIBERATELY_ABSENT: Record<string, string> = {
   BOOKING_ADMIN_DEV_LOGIN: 'refused outright when NODE_ENV=production',
   BOOKING_CRON_ALLOW_SECRET: 'Cloud Scheduler uses OIDC; the secret fallback stays off',
   FIRESTORE_EMULATOR_HOST: 'local development only',
+  FIRE_TEST_CHAT_WEBHOOK_URL: 'until its secret exists, the DRA reminder is emailed to facilities@, which posts to the same space',
   GOOGLE_SERVICE_ACCOUNT_JSON: 'the Workspace blocks key downloads; impersonation is used',
   NODE_ENV: 'set by the container image',
   BOOKING_FIRESTORE_DATABASE: 'production uses the default database; only PR previews name one',

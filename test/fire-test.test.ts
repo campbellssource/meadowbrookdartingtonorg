@@ -159,31 +159,56 @@ describe('rotation and history', () => {
 });
 
 describe('overdue', () => {
-  const start = new Date('2026-12-01T09:00:00Z');
-  const at = (days: number) => new Date(start.getTime() + days * DAY_MS);
+  // Fri 18 Dec 2026 is the Friday in question; the job runs at 20:00 London.
+  const night = (day: string) => new Date(`${day}T20:00:00Z`);
+  const base = { watchingSince: new Date('2026-11-01'), lastEmailAt: null, alertDays: 2 };
+  const LAST = new Date('2026-12-11T10:00:00Z');
 
-  test('not before 8 days, then yes', () => {
-    const base = { lastTestAt: start, watchingSince: new Date('2026-11-01'), lastEmailAt: null, overdueDays: 8 };
-    assert.equal(overdueDecision({ ...base, now: at(7.9) }).send, false);
-    assert.equal(overdueDecision({ ...base, now: at(8) }).send, true);
-  });
-
-  test('once, then every 7 days', () => {
-    const base = { lastTestAt: start, watchingSince: new Date('2026-11-01'), overdueDays: 8 };
-    assert.equal(overdueDecision({ ...base, now: at(9), lastEmailAt: at(8) }).send, false);
-    assert.equal(overdueDecision({ ...base, now: at(14.9), lastEmailAt: at(8) }).send, false);
-    assert.equal(overdueDecision({ ...base, now: at(15), lastEmailAt: at(8) }).send, true);
-  });
-
-  test('a test after the last email starts a fresh gap', () => {
-    const r = overdueDecision({ now: at(20), lastTestAt: at(12), watchingSince: new Date('2026-11-01'), lastEmailAt: at(10), overdueDays: 8 });
+  test('two days after a missed Friday: Sunday, not before', () => {
+    const on = (d: string) => overdueDecision({ ...base, lastTestAt: LAST, now: night(d) });
+    assert.equal(on('2026-12-18').send, false);
+    assert.equal(on('2026-12-19').send, false);
+    const r = on('2026-12-20');
     assert.equal(r.send, true);
-    assert.equal(overdueDecision({ now: at(19), lastTestAt: at(12), watchingSince: new Date('2026-11-01'), lastEmailAt: at(10), overdueDays: 8 }).send, false);
+    assert.equal(r.daysOverdue, 2);
+    assert.equal(r.friday.toISOString().slice(0, 10), '2026-12-18');
   });
 
-  test('launch day is not overdue since forever', () => {
-    assert.equal(overdueDecision({ now: at(3), lastTestAt: null, watchingSince: start, lastEmailAt: null, overdueDays: 8 }).send, false);
-    assert.equal(overdueDecision({ now: at(8), lastTestAt: null, watchingSince: start, lastEmailAt: null, overdueDays: 8 }).send, true);
+  test('any test in that Monday-to-Sunday week, or later, settles it', () => {
+    for (const at of ['2026-12-14T00:30:00Z', '2026-12-18T21:30:00Z', '2026-12-20T09:00:00Z']) {
+      assert.equal(overdueDecision({ ...base, lastTestAt: new Date(at), now: night('2026-12-20') }).send, false, at);
+    }
+    assert.equal(overdueDecision({ ...base, lastTestAt: new Date('2026-12-13T22:00:00Z'), now: night('2026-12-20') }).send, true);
+    assert.equal(overdueDecision({ ...base, lastTestAt: new Date('2026-12-21T09:00:00Z'), now: night('2026-12-21') }).send, false);
+  });
+
+  test('once per missed Friday; a failed Sunday is retried on Monday', () => {
+    const lastTestAt = LAST;
+    assert.equal(overdueDecision({ ...base, lastTestAt, now: night('2026-12-21') }).send, true, 'Sunday did not send');
+    const lastEmailAt = night('2026-12-20');
+    for (const d of ['2026-12-21', '2026-12-24', '2026-12-26']) {
+      assert.equal(overdueDecision({ ...base, lastTestAt, lastEmailAt, now: night(d) }).send, false, d);
+    }
+    assert.equal(overdueDecision({ ...base, lastTestAt, lastEmailAt, now: night('2026-12-27') }).send, true);
+  });
+
+  test('H&S is never told before the group was reminded', () => {
+    // Tested early (Tue 15 Dec). The old 8-day rule would have alerted on Wed 23rd.
+    const lastTestAt = new Date('2026-12-15T13:38:00Z');
+    let reminded = false;
+    for (let d = 16; d <= 27; d += 1) {
+      const now = night(`2026-12-${d}`);
+      if (rotaReminderDecision(now, lastTestAt).send) reminded = true;
+      const { send } = overdueDecision({ ...base, lastTestAt, now });
+      assert.ok(!send || reminded, `alerted on ${d} Dec before any reminder`);
+      assert.equal(send, d === 27);
+    }
+  });
+
+  test('Fridays before the check started watching do not count', () => {
+    const watchingSince = new Date('2026-12-19T09:00:00Z');
+    assert.equal(overdueDecision({ ...base, watchingSince, lastTestAt: null, now: night('2026-12-20') }).send, false);
+    assert.equal(overdueDecision({ ...base, watchingSince, lastTestAt: null, now: night('2026-12-27') }).send, true);
   });
 });
 
@@ -279,12 +304,12 @@ describe('sheet parsing', () => {
   });
 
   test('Settings: defaults when cells are missing or bad', () => {
-    const s = parseSettings([['Key', 'Value'], ['panel_code', ''], ['overdue_days', 'x']]);
+    const s = parseSettings([['Key', 'Value'], ['panel_code', ''], ['overdue_alert_days', 'x']]);
     assert.equal(s.panelCode, null);
-    assert.equal(s.overdueDays, 8);
+    assert.equal(s.overdueAlertDays, 2);
     assert.equal(s.alertEmail, 'healthandsafety@meadowbrookdartington.org');
-    const s2 = parseSettings([['Key', 'Value'], ['panel_code', 'TEST-0000'], ['overdue_days', '10'], ['alert_email', 'hs@example.com']]);
-    assert.deepEqual(s2, { panelCode: 'TEST-0000', overdueDays: 10, alertEmail: 'hs@example.com' });
+    const s2 = parseSettings([['Key', 'Value'], ['panel_code', 'TEST-0000'], ['overdue_alert_days', '3'], ['overdue_days', '8'], ['alert_email', 'hs@example.com']]);
+    assert.deepEqual(s2, { panelCode: 'TEST-0000', overdueAlertDays: 3, alertEmail: 'hs@example.com' });
   });
 
   test('{code} is substituted at view time', () => {
@@ -359,12 +384,12 @@ describe('the daily job', () => {
       claimSheetSync: async () => true,
       appendResponse: async () => undefined,
       markSheet: async (_: string, ok: boolean) => { marks.push(ok); },
-      recentTests: async () => [sample({ at: new Date('2026-12-01T10:00:00Z') })],
+      recentTests: async () => [sample({ at: new Date('2026-11-27T10:00:00Z') })],
       overdueState: async () => ({ watchingSince: new Date('2026-11-01'), lastEmailAt: emailedAt }),
       claimOverdueEmail: async (seen: Date | null) => (seen?.getTime() ?? null) === (emailedAt?.getTime() ?? null),
       markOverdueEmailed: async (d: Date) => { emailedAt = d; },
       releaseOverdueEmail: async () => undefined,
-      getSettings: async () => ({ panelCode: null, alertEmail: 'hs@x', overdueDays: 8 }),
+      getSettings: async () => ({ panelCode: null, alertEmail: 'hs@x', overdueAlertDays: 2 }),
       send: async (e: Email) => { sent.push(e); },
       now: () => new Date('2026-12-10T08:00:00Z'),
     };
@@ -386,12 +411,12 @@ describe('review fixes', () => {
       claimSheetSync: async () => true,
       appendResponse: async (id: string) => { appended.push(id); },
       markSheet: async () => undefined,
-      recentTests: async () => [sample({ at: new Date('2026-12-01T10:00:00Z') })],
+      recentTests: async () => [sample({ at: new Date('2026-11-27T10:00:00Z') })],
       overdueState: async () => ({ watchingSince: new Date('2026-11-01'), lastEmailAt: null }),
       claimOverdueEmail: async () => true,
       markOverdueEmailed: async () => undefined,
       releaseOverdueEmail: async () => undefined,
-      getSettings: async () => ({ panelCode: null, alertEmail: 'hs@x', overdueDays: 8 }),
+      getSettings: async () => ({ panelCode: null, alertEmail: 'hs@x', overdueAlertDays: 2 }),
       send: async (e: Email) => { sent.push(e); },
       now: () => new Date('2026-12-10T08:00:00Z'),
       ...over,
@@ -481,18 +506,20 @@ describe('review fixes', () => {
 });
 
 describe('reminder email', () => {
+  const late = { to: 'hs@x', friday: new Date('2026-12-11T12:00:00Z'), daysOverdue: 2, due: CPS[2], pageUrl: 'https://x/fire-alarm-test' };
   test('lists the last tests, names first, and links to the page', () => {
     const tests = [
       sample({ name: 'Ada Tester', organisation: 'Things Happen Here', at: new Date('2026-12-04T10:00:00Z') }),
       sample({ name: 'Bo Smith', outcome: 'Fail', at: new Date('2026-11-27T10:00:00Z') }),
     ];
-    const e = overdueEmail('hs@x', 10, tests, 'https://x/fire-alarm-test');
+    const e = overdueEmail({ ...late, recent: tests });
+    assert.match(e.subject, /Test due Fri 11 Dec is 2 days overdue \(call point 16, Pizza Logica\)/);
     assert.match(e.text, /The last 2 tests:/);
     assert.match(e.text, /- Ada Tester \(Things Happen Here\) — call point/);
     assert.match(e.text, /Bo Smith .*: Fail/);
     assert.match(e.html, /<strong style="font-size:16px;">Ada Tester<\/strong>/);
     assert.match(e.html, /href="https:\/\/x\/fire-alarm-test"/);
-    assert.match(overdueEmail('hs@x', 10, [], 'https://x').text, /No test has been logged/);
+    assert.match(overdueEmail({ ...late, due: null, recent: [] }).text, /No test has been logged/);
   });
 
   test('the fault email leads with who tested', () => {
@@ -544,7 +571,7 @@ test('padTo waits out the rest of the minimum, and never when it has already pas
 import { parseRota } from '../src/lib/fire-test/sheet.ts';
 import { rotaFor, rotaReminderDecision } from '../src/lib/fire-test/log.ts';
 import { remindRota } from '../src/lib/fire-test/service.ts';
-import { rotaReminderEmail } from '../src/lib/fire-test/email.ts';
+import { rotaChatText, rotaReminderEmail } from '../src/lib/fire-test/email.ts';
 
 describe('the rota', () => {
   const header = ['Name', 'Email', 'Organisation', 'Call points', 'Active'];
@@ -556,9 +583,11 @@ describe('the rota', () => {
       ['Lee', 'lee@pl.org', 'Pizza Logica', '16 and 21; 23/27', 'FALSE'],
       ['Sam', 'sam@x.org', 'DRA', '', 'yes'],
       ['No email', '', 'DRA', '2', 'TRUE'],
+      ['Facilities', ' Chat ', 'DRA', '2, 23', 'TRUE'],
     ]);
-    assert.equal(r.length, 4);
-    assert.deepEqual(r[0], { name: 'Ann', email: 'ann@x.org', organisation: 'DRA', callPoints: 'all', active: true });
+    assert.equal(r.length, 5);
+    assert.deepEqual(r[4], { name: 'Facilities', channel: 'chat', email: '', organisation: 'DRA', callPoints: ['2', '23'], active: true });
+    assert.deepEqual(r[0], { name: 'Ann', channel: 'email', email: 'ann@x.org', organisation: 'DRA', callPoints: 'all', active: true });
     assert.deepEqual(r[1].callPoints, ['16', '21']);
     assert.equal(r[1].active, true, 'a blank Active counts as active');
     assert.deepEqual(r[2].callPoints, ['16', '21', '23', '27']);
@@ -594,19 +623,22 @@ describe('the rota', () => {
   ];
   const rotaDeps = (over: Record<string, unknown> = {}) => {
     const sent: Email[] = []; const marked: string[] = []; let released = 0;
+    const links: { jti: string; email: string; expires: Date }[] = [];
     const deps = {
       send: async (e: Email) => { sent.push(e); },
       rota: {
-        getRota: async () => parseRota([header, ['Pat Jones', 'pat@thh.org', 'THH', '16', 'TRUE']]),
+        getRota: async () => parseRota([header, ['Pat Jones', 'pat@thh.org', 'Things Happen Here', '16', 'TRUE']]),
         callPoints: async () => CP,
         lastTestedByCallPoint: async () => [{ callPointNo: '2', at: new Date('2026-12-15T12:00:00Z') }],
         claimRotaReminder: async () => true,
         markRotaReminded: async (k: string) => { marked.push(k); },
         releaseRotaReminder: async () => { released += 1; },
+        getTesters: async () => [{ email: 'pat@thh.org', name: 'Pat Jones', organisation: 'Things Happen Here', active: true }],
+        recordLink: async (jti: string, email: string, expires: Date) => { links.push({ jti, email, expires }); },
         ...over,
       },
     };
-    return { deps, sent, marked, get released() { return released; } };
+    return { deps, sent, marked, links, get released() { return released; } };
   };
   const THU = new Date('2026-12-17T20:00:00Z');
   const LAST_WEEK = new Date('2026-12-10T10:00:00Z');
@@ -620,6 +652,70 @@ describe('the rota', () => {
     assert.match(t.sent[0].text, /^Hi Pat,/);
     assert.match(t.sent[0].text, /Pizza Logica's area/);
     assert.deepEqual(t.marked, ['2026-12-18']);
+  });
+
+  test('the email carries that person\'s own link: a week long, recorded, and a real sign-in link', async () => {
+    const t = rotaDeps();
+    await remindRota(t.deps, THU, LAST_WEEK, 'hs@x', 'https://x/fire-alarm-test');
+    const token = new URL(t.sent[0].text.match(/https:\/\/x\/fire-alarm-test\/link\?t=\S+/)![0]).searchParams.get('t');
+    const week = new Date(THU.getTime() + 6.9 * DAY_MS);
+    const v = verifyLink(token, week);
+    assert.ok(v.ok && v.email === 'pat@thh.org' && v.jti === t.links[0].jti);
+    assert.equal(verifyLink(token, new Date(THU.getTime() + 7.1 * DAY_MS)).ok, false);
+    assert.match(t.sent[0].text, /Things Happen Here's turn/);
+  });
+
+  test('two people in a group each get their own link and are told about each other', async () => {
+    const t = rotaDeps({
+      getRota: async () => parseRota([header, ['Ed', 'ed@thh.org', 'THH', '16', 'TRUE'], ['Jac', 'jac@thh.org', 'THH', '16', 'TRUE']]),
+      getTesters: async () => ['ed', 'jac'].map((n) => ({ email: `${n}@thh.org`, name: n, organisation: 'THH', active: true })),
+    });
+    await remindRota(t.deps, THU, LAST_WEEK, 'hs@x', 'https://x');
+    assert.deepEqual(t.links.map((l) => l.email), ['ed@thh.org', 'jac@thh.org']);
+    assert.match(t.sent[0].text, /gone to Jac too/);
+    assert.match(t.sent[1].text, /gone to Ed too/);
+  });
+
+  test('someone not on the Testers tab gets no link, and it@ is told', async () => {
+    const t = rotaDeps({ getTesters: async () => [] });
+    await remindRota(t.deps, THU, LAST_WEEK, 'hs@x', 'https://x');
+    assert.equal(t.links.length, 0);
+    assert.ok(!t.sent[0].text.includes('/link?t='));
+    assert.ok(t.sent.some((e) => e.to === 'it@meadowbrookdartington.org' && /Testers tab/.test(e.text ?? '')));
+  });
+
+  test('the DRA\'s turn is a plain Chat post, never a sign-in link; other groups hear nothing', async () => {
+    const posts: string[] = [];
+    const rota = async () => parseRota([header, ['Facilities', 'Chat', 'DRA', '2', 'TRUE'], ['Pat', 'pat@thh.org', 'THH', '16', 'TRUE']]);
+    const over = { getRota: rota, lastTestedByCallPoint: async () => [{ callPointNo: '16', at: LAST_WEEK }] };
+    const t = rotaDeps({ ...over, postChat: async (x: string) => { posts.push(x); } });
+    const r = await remindRota(t.deps, THU, LAST_WEEK, 'hs@x', 'https://x/fire-alarm-test');
+    assert.deepEqual(r, { sent: 1, reason: 'sent', callPoint: '2', fallback: false });
+    assert.equal(t.sent.length, 0);
+    assert.match(posts[0], /call point 2 – Main entrance/);
+    assert.match(posts[0], /🙋.*✅/);
+    assert.ok(!posts[0].includes('/link'));
+
+    // No webhook: emailed to the space. A failed post: the same, and it@ is told.
+    const none = rotaDeps(over);
+    await remindRota(none.deps, THU, LAST_WEEK, 'hs@x', 'https://x');
+    assert.deepEqual(none.sent.map((e) => e.to), ['facilities@meadowbrookdartington.org']);
+    const broken = rotaDeps({ ...over, postChat: async () => { throw new Error('Google Chat answered 404'); } });
+    await remindRota(broken.deps, THU, LAST_WEEK, 'hs@x', 'https://x');
+    assert.deepEqual(broken.sent.map((e) => e.to), ['facilities@meadowbrookdartington.org', 'it@meadowbrookdartington.org']);
+  });
+
+  test('every call point in the content belongs to a group, and they rotate in blocks', () => {
+    const yaml = readFileSync('src/content/fire-alarm-test.yaml', 'utf8').split('callPoints:')[1];
+    const cps = [...yaml.matchAll(/no: '(\d+)'\s+location: (.+)\s+area: (.+)/g)].map((m) => ({ no: m[1], location: m[2], area: m[3] }));
+    const history: { at: Date; callPointNo: string }[] = [];
+    const turns = Array.from({ length: 16 }, (_, w) => {
+      const cp = nextDue(cps, history)!;
+      history.push({ callPointNo: cp.no, at: new Date(THU.getTime() + w * 7 * DAY_MS) });
+      return cp.area;
+    });
+    const cycle = ['DRA', 'DRA', 'DRA', 'DRA', 'Things Happen Here', 'Things Happen Here', 'Pizza Logica', 'Pizza Logica'];
+    assert.deepEqual(turns, [...cycle, ...cycle]);
   });
 
   test('nobody on the rota for it: the H&S address, saying so', async () => {
@@ -643,7 +739,7 @@ describe('the rota', () => {
     assert.equal(r.reason, 'failed');
     assert.equal(t.released, 1);
     assert.equal(t.marked.length, 0);
-    assert.ok(t.sent.some((e) => e.to === 'it@meadowbrookdartington.org' && /rota reminder FAILED/.test(e.subject)));
+    assert.ok(t.sent.some((e) => e.to === 'it@meadowbrookdartington.org' && /rota reminder problem/.test(e.subject)));
   });
 
   test('an unreadable Rota tab tells it@ and claims nothing', async () => {
@@ -663,6 +759,7 @@ describe('the rota', () => {
 
   test('the reminder email never contains a code-like Settings value and escapes names', () => {
     const e = rotaReminderEmail({ to: 'a@x', name: '<b>Al</b>', callPoint: CP[0], friday: new Date('2026-12-18T12:00:00Z'), lastTested: null, pageUrl: 'https://x' });
+    assert.match(rotaChatText({ callPoint: CP[1], friday: new Date('2026-12-18T12:00:00Z'), pageUrl: 'https://x' }), /Pizza Logica's area/);
     assert.ok(!e.html.includes('<b>Al'));
     assert.match(e.text, /not been tested since the online log started/);
     assert.ok(!/area: let them know/.test(e.text), 'no area note for a DRA call point');

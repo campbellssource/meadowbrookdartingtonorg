@@ -61,8 +61,13 @@ blocked"), so plain ADC can't reach Sheets. Instead set
 place in its `Responses` protection (both set up on 2026-12-14; the share expires 2026-12-21, so
 re-share it when you next test locally).
 
-Daily job, 20:00 London. Overdue means 8 full days since the last test, so an evening run is what
-flags a missed Friday on the Saturday (for any Friday test logged before 20:00):
+Facilities Chat posts use an incoming webhook: in the space, **Apps & integrations > Webhooks**. The
+URL contains its own key, so it goes in Secret Manager (project `meadowbrookdartington`) as
+`FIRE_TEST_CHAT_WEBHOOK_URL`, never in this repo, and then into `--update-secrets` in `deploy.yml`.
+Create the secret first: a deploy naming a missing one fails. Until then the DRA's reminder is
+emailed to facilities@, which posts to the same space.
+
+Daily job, 20:00 London: Thursday's run sends the rota reminder, Sunday's flags a missed Friday:
 
 ```bash
 gcloud scheduler jobs create http fire-test-overdue --project=meadowbrook-booking \
@@ -114,10 +119,12 @@ Still to do by hand on **Fire alarm test log**:
       account exists. Without this, every append fails. Tests are still kept in Firestore, and
       `it@` is alerted.
 - [ ] Share with the domain as Editor, if drive membership doesn't already give that.
-- [ ] `Rota`: one row per person and the call points they look after (`16, 21`, or `All`). It
-      starts with Michael on `All`. Add Things Happen Here and Pizza Logica people for their call
-      points once they agree; anyone signing in by email link needs a `Testers` row too. Changes
-      reach the Thursday reminder within 5 minutes.
+- [x] `Rota`: three groups, filled in 2026-12-22. DRA is one row with `Chat` in the email column;
+      each business has a row per person. Everyone emailed also needs an Active `Testers` row.
+      Changes reach the Thursday reminder within 5 minutes.
+- [ ] `Rota` and `Testers`: replace Pizza Logica's placeholder address once they agree.
+- [ ] `Settings`: delete the old `overdue_days` row once the group rota is deployed.
+      `overdue_alert_days` replaces it.
 
 ## Before the QR goes up
 

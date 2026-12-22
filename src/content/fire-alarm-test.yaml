@@ -31,18 +31,6 @@ callPoints:
   - no: '2'
     location: Main entrance
     area: DRA
-  - no: '12'
-    location: Pool side fire exit
-    area: DRA
-  - no: '15'
-    location: Road side fire exit
-    area: DRA
-  - no: '16'
-    location: Restaurant entrance
-    area: Pizza Logica
-  - no: '21'
-    location: Restaurant side door
-    area: Pizza Logica
   - no: '23'
     location: Top of stairs
     area: DRA
@@ -52,3 +40,15 @@ callPoints:
   - no: '29'
     location: Lounge fire exit
     area: DRA
+  - no: '12'
+    location: Pool side fire exit
+    area: Things Happen Here
+  - no: '15'
+    location: Road side fire exit
+    area: Things Happen Here
+  - no: '16'
+    location: Restaurant entrance
+    area: Pizza Logica
+  - no: '21'
+    location: Restaurant side door
+    area: Pizza Logica
