@@ -124,6 +124,7 @@ export function rotaChatText(input: { callPoint: CallPoint; friday: Date; pageUr
   return [
     `Fire alarm test due ${late ? 'today' : 'tomorrow'} (${londonShortDay(friday)}): call point ${cp.no} – ${cp.location}.`,
     ...areaNote(cp, 'DRA'),
+    'Please pick a time when none of the rooms are in use.',
     "React 🙋 if you're going to do it, and ✅ when it's done.",
     `How to do it, and where to record it: ${pageUrl}`,
   ].join('\n');
@@ -153,7 +154,7 @@ export function rotaReminderEmail(input: {
     ...(sharedWith.length ? [`This has gone to ${sharedWith.join(' and ')} too, so please agree who's doing it.`] : []),
     lastTested ? `Last tested: ${londonReadable(lastTested)}.` : 'It has not been tested since the online log started.',
     ...areaNote(cp, organisation),
-    'Tell anyone in the building that a test is about to happen.',
+    'Pick a time when none of the rooms are in use, and tell anyone in the building before you start.',
   ];
   const how = signInUrl
     ? 'The button signs you in, then shows the steps, a video and the form to record it. Open it on the phone you\'ll take with you: the link works once, for 7 days, and then keeps that phone signed in for 30 days.'

@@ -27,7 +27,7 @@ export const WORKSPACE_DOMAIN = 'meadowbrookdartington.org';
 export const SESSION_DAYS = 30;
 export const LINK_MINUTES = 15;
 /**
- * The link inside a rota reminder. It is sent on Thursday evening for a test on
+ * The link inside a rota reminder. It is sent on Thursday morning for a test on
  * Friday that may be done late, so it lasts until the next reminder. Still single
  * use, and still refused if the tester is no longer Active when it is used.
  */

@@ -117,7 +117,8 @@ told to do, and to email H&S). Revisit if that happens.
 the H&S team automatically) and email healthandsafety@meadowbrookdartington.org.
 
 The system is not monitored by an outside company, so there's no one to call before testing.
-Tell anyone in the building that a test is about to happen, and let Pizza Logica know if you're
+Don't test while any of the rooms (Lounge, Studio, snooker room) are in use. Tell anyone in the
+building that a test is about to happen, and let Pizza Logica know if you're
 testing 16 or 21.
 
 ## Call points
@@ -219,7 +220,7 @@ To `healthandsafety@meadowbrookdartington.org` (from `Settings.alert_email`):
    with who tested (name in the subject and the first line).
 2. **Test overdue**: daily Cloud Scheduler job (`/api/fire-test/cron/overdue`, `authoriseCron`).
    Tests are due on Fridays, and one test in a Monday-to-Sunday week covers that week's Friday. If
-   there is none `overdue_alert_days` after the Friday (2: Sunday evening), send once for that
+   there is none `overdue_alert_days` after the Friday (2: Sunday morning), send once for that
    Friday. A gap that goes on is therefore emailed about every Sunday. It says which call point and
    group are waiting, lists the last 5 tests (tester's name in bold, organisation, call point,
    Pass/Fail) and links to the page.
@@ -227,7 +228,7 @@ To `healthandsafety@meadowbrookdartington.org` (from `Settings.alert_email`):
 
 To the group on the `Rota` tab:
 
-4. **Your turn** (rota reminder): the same daily job, on **Thursdays** only (20:00 London). DRA,
+4. **Your turn** (rota reminder): the same daily job, on **Thursdays** only (09:00 London). DRA,
    Things Happen Here and Pizza Logica share one round robin of all 8 call points. The job works out
    the call point due on Friday, the same way the page does (longest since tested, from Firestore),
    and reminds the group whose `Call points` include it:

@@ -155,7 +155,7 @@ const meKnown = !!(who?.name && meOrg);
               : <span class="fa-code-missing">{sheetProblem ? "Can't reach the sheet right now. Ask the H&S team for the code." : 'Not set in the sheet yet. Ask the H&S team.'}</span>}
           </div>
 
-          {content.beforeYouStart && <p class="fa-before">{content.beforeYouStart}</p>}
+          {content.beforeYouStart && <p class="fa-before" set:html={rich(content.beforeYouStart)} />}
 
           {video?.kind === 'embed' && (
             <div class:list={['fa-video', { 'fa-video-portrait': video.portrait }]}><iframe src={video.src} title="How to test the fire alarm" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>

@@ -68,11 +68,11 @@ under that webhook's name. The URL contains its own key: never put it in this re
 replaced in Chat, add a new version here as well as there, then redeploy. Without it, or if a post
 fails, the DRA's reminder is emailed to facilities@, which posts to the same space.
 
-Daily job, 20:00 London: Thursday's run sends the rota reminder, Sunday's flags a missed Friday:
+Daily job, 09:00 London (moved from 20:00 on 2026-12-22): Thursday's run sends the rota reminder, Sunday's flags a missed Friday:
 
 ```bash
 gcloud scheduler jobs create http fire-test-overdue --project=meadowbrook-booking \
-  --location=europe-west2 --schedule="0 20 * * *" --time-zone="Europe/London" \
+  --location=europe-west2 --schedule="0 9 * * *" --time-zone="Europe/London" \
   --uri="https://meadowbrookdartington.org/api/fire-test/cron/overdue" --http-method=POST \
   --headers="Origin=https://meadowbrookdartington.org" --attempt-deadline=180s \
   --oidc-service-account-email=booking-scheduler@meadowbrook-booking.iam.gserviceaccount.com \

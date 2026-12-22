@@ -244,10 +244,10 @@ export function fridayOfWeek(dayKey: string): string {
 /**
  * Whether the daily job should tell H&S that a Friday's test was missed.
  *
- * Looks at the latest Friday at least `alertDays` ago (2: Sunday evening's run).
+ * Looks at the latest Friday at least `alertDays` ago (2: Sunday's run).
  * Missed if nothing has been logged since the Monday of that week; a late test
  * settles it. Sent once per missed Friday, so an ongoing gap repeats weekly. A
- * failed send is retried by the next night's run. Fridays before the check
+ * failed send is retried by the next day's run. Fridays before the check
  * started watching do not count.
  */
 export function overdueDecision(input: {
@@ -282,7 +282,7 @@ export function fillCode(text: string, code: string | null): string {
 // --- Rota -----------------------------------------------------------------
 //
 // The Rota tab says which group looks after which call points and how to reach
-// it. The daily job (20:00) steps through the call points, and on Thursday
+// it. The daily job (09:00) steps through the call points, and on Thursday
 // reminds the group whose call point is due on Friday.
 
 /** One row of the Rota tab. `callPoints` is 'all' for "All" (or blank). */
@@ -315,7 +315,7 @@ export function londonShortDay(d: Date): string {
 }
 
 /**
- * Whether tonight's run sends the rota reminder: on Thursday (London), for
+ * Whether today's run sends the rota reminder: on Thursday (London), for
  * tomorrow's Friday test, and not if this week already has a test. Friday's run
  * is the second chance if Thursday's could not send (`late`). `fridayKey` names
  * the week: a Friday already reminded about is refused by `claimRotaReminder`,

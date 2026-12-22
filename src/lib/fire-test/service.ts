@@ -182,7 +182,7 @@ export type RotaReport =
   | { sent: number; reason: 'sent'; callPoint: string; fallback: boolean };
 
 /**
- * Thursday evening: remind the group on the Rota tab for the call point due
+ * Thursday morning: remind the group on the Rota tab for the call point due
  * tomorrow. The DRA's row is the Facilities Chat space; the businesses' are
  * emails, each with that person's own sign-in link. Nobody on it: the H&S
  * address, saying so. If nothing could be sent, Friday's run tries again. Never throws: a broken reminder must not stop the sheet
@@ -208,7 +208,7 @@ export async function remindRota(
       console.error('fire-test: could not read Rota', err);
       await safeSend(deps, alertEmail(' Fire alarm Rota unreadable', [
         "The Thursday rota reminder could not read the Rota tab, so nobody was reminded about this week's test.",
-        ...(decision.late ? [] : ['It tries once more tomorrow evening.']),
+        ...(decision.late ? [] : ['It tries once more tomorrow morning.']),
         '', `Error: ${err instanceof Error ? err.message : String(err)}`,
       ], TAG));
       return { sent: 0, reason: 'rota-unreadable' };
@@ -284,7 +284,7 @@ export async function remindRota(
     if (problems.length) {
       await safeSend(deps, alertEmail(' Fire alarm rota reminder problem', [
         `The reminder about this week's test (call point ${due.no}) had a problem.`, '', ...problems,
-        ...(sent === 0 && !decision.late ? ['', 'Nobody was reminded. It tries once more tomorrow evening.'] : []),
+        ...(sent === 0 && !decision.late ? ['', 'Nobody was reminded. It tries once more tomorrow morning.'] : []),
       ], TAG));
     }
     return sent ? { sent, reason: 'sent', callPoint: due.no, fallback } : { sent: 0, reason: 'failed' };
@@ -356,7 +356,7 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
         .catch((e) => console.error('fire-test: could not release overdue lease', e));
       await safeSend(deps, alertEmail(' Fire alarm overdue email FAILED', [
         `The test due ${londonShortDay(decision.friday)} has not been logged, and the email about it to ${settings.alertEmail} could not be sent.`,
-        'The job tries again tomorrow evening.',
+        'The job tries again tomorrow morning.',
       ], TAG));
     }
   }
