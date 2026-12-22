@@ -245,7 +245,8 @@ To the group on the `Rota` tab:
    A call point that isn't tested stays due, so the same group is reminded the next week. Nobody on
    the rota for it: it goes to `Settings.alert_email` instead, saying so. No reminder if the week
    already has a test. Each Friday is reminded about at most once (`fireTestState/rota`, with a send
-   lease like the overdue email's).
+   lease like the overdue email's). If nothing at all could be sent on Thursday, Friday's run tries
+   once more, saying "today"; `it@` is told either way.
 
 Failures sending any of these → `it@` as for bookings.
 

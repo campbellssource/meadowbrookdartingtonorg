@@ -260,7 +260,8 @@ export function overdueDecision(input: {
   const { now, lastTestAt, watchingSince, lastEmailAt, alertDays } = input;
   const today = londonDay(now).key;
   let friday = fridayOfWeek(today);
-  if (friday > addDays(today, -alertDays)) friday = addDays(friday, -7);
+  // More than one step back when alertDays is long enough to reach past last Friday.
+  while (friday > addDays(today, -alertDays)) friday = addDays(friday, -7);
   const daysOverdue = Math.round((dayDate(today).getTime() - dayDate(friday).getTime()) / DAY_MS);
   const no = { send: false, friday: dayDate(friday), daysOverdue };
   // yyyy-mm-dd strings compare in date order.
@@ -314,19 +315,22 @@ export function londonShortDay(d: Date): string {
 }
 
 /**
- * Whether tonight's run sends the rota reminder: only on a Thursday (London),
- * for tomorrow's Friday test, and not if this week already has a test.
- * `fridayKey` names the week, so each Friday is reminded about at most once.
+ * Whether tonight's run sends the rota reminder: on Thursday (London), for
+ * tomorrow's Friday test, and not if this week already has a test. Friday's run
+ * is the second chance if Thursday's could not send (`late`). `fridayKey` names
+ * the week: a Friday already reminded about is refused by `claimRotaReminder`,
+ * so on a normal Friday nothing more goes out.
  */
 export function rotaReminderDecision(now: Date, lastTestAt: Date | null): {
-  send: boolean; reason: 'not-thursday' | 'tested-this-week' | 'due'; friday: Date; fridayKey: string;
+  send: boolean; reason: 'not-reminder-day' | 'tested-this-week' | 'due'; friday: Date; fridayKey: string; late: boolean;
 } {
   const today = londonDay(now);
   const fridayKey = fridayOfWeek(today.key);
   const friday = dayDate(fridayKey);
-  if (today.weekday !== 'Thu') return { send: false, reason: 'not-thursday', friday, fridayKey };
+  const late = today.weekday === 'Fri';
+  if (today.weekday !== 'Thu' && !late) return { send: false, reason: 'not-reminder-day', friday, fridayKey, late };
   if (lastTestAt && fridayOfWeek(londonDay(lastTestAt).key) === fridayKey) {
-    return { send: false, reason: 'tested-this-week', friday, fridayKey };
+    return { send: false, reason: 'tested-this-week', friday, fridayKey, late };
   }
-  return { send: true, reason: 'due', friday, fridayKey };
+  return { send: true, reason: 'due', friday, fridayKey, late };
 }

@@ -178,14 +178,14 @@ async function dueCallPoint(r: RotaDeps | undefined): Promise<CallPoint | null> 
 }
 
 export type RotaReport =
-  | { sent: 0; reason: 'not-thursday' | 'tested-this-week' | 'no-call-points' | 'claimed' | 'rota-unreadable' | 'failed' | 'off' }
+  | { sent: 0; reason: 'not-reminder-day' | 'tested-this-week' | 'no-call-points' | 'claimed' | 'rota-unreadable' | 'failed' | 'off' }
   | { sent: number; reason: 'sent'; callPoint: string; fallback: boolean };
 
 /**
  * Thursday evening: remind the group on the Rota tab for the call point due
  * tomorrow. The DRA's row is the Facilities Chat space; the businesses' are
  * emails, each with that person's own sign-in link. Nobody on it: the H&S
- * address, saying so. Never throws: a broken reminder must not stop the sheet
+ * address, saying so. If nothing could be sent, Friday's run tries again. Never throws: a broken reminder must not stop the sheet
  * sync or the overdue email.
  */
 export async function remindRota(
@@ -195,7 +195,7 @@ export async function remindRota(
   const r = deps.rota;
   if (!r) return { sent: 0, reason: 'off' };
   const decision = rotaReminderDecision(now, lastTestAt);
-  if (!decision.send) return { sent: 0, reason: decision.reason as 'not-thursday' | 'tested-this-week' };
+  if (!decision.send) return { sent: 0, reason: decision.reason as 'not-reminder-day' | 'tested-this-week' };
   try {
     const cps = await r.callPoints();
     const history = await r.lastTestedByCallPoint(cps.map((c) => c.no));
@@ -207,7 +207,8 @@ export async function remindRota(
     } catch (err) {
       console.error('fire-test: could not read Rota', err);
       await safeSend(deps, alertEmail(' Fire alarm Rota unreadable', [
-        "The Thursday rota reminder could not read the Rota tab, so nobody was reminded about tomorrow's test.",
+        "The Thursday rota reminder could not read the Rota tab, so nobody was reminded about this week's test.",
+        ...(decision.late ? [] : ['It tries once more tomorrow evening.']),
         '', `Error: ${err instanceof Error ? err.message : String(err)}`,
       ], TAG));
       return { sent: 0, reason: 'rota-unreadable' };
@@ -217,7 +218,7 @@ export async function remindRota(
     const fallback = people.length === 0;
     const lastTested = history.filter((h) => h.callPointNo === due.no)
       .reduce<Date | null>((a, h) => (!a || h.at > a ? h.at : a), null);
-    const base = { callPoint: due, friday: decision.friday, lastTested, pageUrl };
+    const base = { callPoint: due, friday: decision.friday, late: decision.late, lastTested, pageUrl };
     const failed: string[] = [];
     const problems: string[] = [];
     let sent = 0;
@@ -282,7 +283,8 @@ export async function remindRota(
     if (failed.length) problems.unshift(`It could not be sent to: ${failed.join(', ')}.`);
     if (problems.length) {
       await safeSend(deps, alertEmail(' Fire alarm rota reminder problem', [
-        `The reminder about tomorrow's test (call point ${due.no}) had a problem.`, '', ...problems,
+        `The reminder about this week's test (call point ${due.no}) had a problem.`, '', ...problems,
+        ...(sent === 0 && !decision.late ? ['', 'Nobody was reminded. It tries once more tomorrow evening.'] : []),
       ], TAG));
     }
     return sent ? { sent, reason: 'sent', callPoint: due.no, fallback } : { sent: 0, reason: 'failed' };

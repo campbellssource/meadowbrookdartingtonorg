@@ -119,10 +119,10 @@ const areaNote = (cp: CallPoint, organisation: string): string[] =>
  * The Thursday post in the Facilities Chat space. Plain text, short enough to
  * read in a notification, and answered with an emoji rather than a reply.
  */
-export function rotaChatText(input: { callPoint: CallPoint; friday: Date; pageUrl: string }): string {
-  const { callPoint: cp, friday, pageUrl } = input;
+export function rotaChatText(input: { callPoint: CallPoint; friday: Date; pageUrl: string; late?: boolean }): string {
+  const { callPoint: cp, friday, pageUrl, late } = input;
   return [
-    `Fire alarm test due tomorrow (${londonShortDay(friday)}): call point ${cp.no} – ${cp.location}.`,
+    `Fire alarm test due ${late ? 'today' : 'tomorrow'} (${londonShortDay(friday)}): call point ${cp.no} – ${cp.location}.`,
     ...areaNote(cp, 'DRA'),
     "React 🙋 if you're going to do it, and ✅ when it's done.",
     `How to do it, and where to record it: ${pageUrl}`,
@@ -134,19 +134,21 @@ export function rotaChatText(input: { callPoint: CallPoint; friday: Date; pageUr
  * their own single-use link; without one (staff, or not on the Testers tab) the
  * button opens the page and they sign in there. `sharedWith`: who else in the
  * group got it. `fallback`: nobody is on the rota for this call point, so it goes
- * to the H&S address and says so.
+ * to the H&S address and says so. `late`: Friday's second chance, so it is due today.
  */
 export function rotaReminderEmail(input: {
   to: string; name: string; organisation?: string; callPoint: CallPoint; friday: Date;
-  lastTested: Date | null; pageUrl: string; signInUrl?: string | null; sharedWith?: string[]; fallback?: boolean;
+  lastTested: Date | null; pageUrl: string; signInUrl?: string | null; sharedWith?: string[]; fallback?: boolean; late?: boolean;
 }): Email {
-  const { to, name, organisation = '', callPoint: cp, friday, lastTested, pageUrl, signInUrl, sharedWith = [], fallback } = input;
+  const { to, name, organisation = '', callPoint: cp, friday, lastTested, pageUrl, signInUrl, sharedWith = [], fallback, late } = input;
+  const when = late ? 'today' : 'tomorrow';
+  const When = late ? 'Today' : 'Tomorrow';
   const day = londonShortDay(friday);
   const where = `call point ${cp.no} – ${cp.location}`;
   const greeting = name ? `Hi ${name.split(/\s+/)[0]},` : 'Hi,';
   const lead = fallback
-    ? `Tomorrow's weekly fire alarm test (${day}) is ${where}, and nobody is on the Rota tab for it. Please arrange for someone to test it.`
-    : `It's ${organisation ? `${organisation}'s` : 'your'} turn to do the weekly fire alarm test. Tomorrow (${day}) it's ${where}.`;
+    ? `${When}'s weekly fire alarm test (${day}) is ${where}, and nobody is on the Rota tab for it. Please arrange for someone to test it.`
+    : `It's ${organisation ? `${organisation}'s` : 'your'} turn to do the weekly fire alarm test. ${When} (${day}) it's ${where}.`;
   const facts = [
     ...(sharedWith.length ? [`This has gone to ${sharedWith.join(' and ')} too, so please agree who's doing it.`] : []),
     lastTested ? `Last tested: ${londonReadable(lastTested)}.` : 'It has not been tested since the online log started.',
@@ -164,9 +166,9 @@ export function rotaReminderEmail(input: {
   return {
     to, sender: SENDER, replyTo: HS_EMAIL,
     subject: fallback
-      ? `[Fire alarm] Nobody on the rota for tomorrow's test — call point ${cp.no}, ${day}`
-      : `[Fire alarm] Your turn tomorrow (${day}): call point ${cp.no} – ${cp.location}`,
-    html: wrap(fallback ? "Tomorrow's fire alarm test needs someone" : "It's your turn to test the fire alarm", `
+      ? `[Fire alarm] Nobody on the rota for ${when}'s test — call point ${cp.no}, ${day}`
+      : `[Fire alarm] Your turn ${when} (${day}): call point ${cp.no} – ${cp.location}`,
+    html: wrap(fallback ? `${When}'s fire alarm test needs someone` : "It's your turn to test the fire alarm", `
       <p style="margin:0 0 12px;">${esc(greeting)}</p>
       <p style="margin:0 0 16px;">${esc(lead)}</p>
       <p style="margin:0 0 16px;font-size:20px;font-weight:700;line-height:1.3;">Call point ${esc(cp.no)} – ${esc(cp.location)}<br />

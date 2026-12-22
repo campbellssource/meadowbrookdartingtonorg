@@ -8,7 +8,8 @@
 //      (Settings, default 2: Sunday), email the H&S team, once per missed Friday.
 //   3. On Thursdays, remind the group the Rota tab has down for the call point
 //      due tomorrow, by Chat (DRA) or email with a sign-in link (the businesses),
-//      unless this week already has a test.
+//      unless this week already has a test. If nothing could be sent, Friday's
+//      run tries once more.
 
 import type { APIRoute } from 'astro';
 import { authoriseCron } from '../../../../lib/booking/cron-auth.ts';

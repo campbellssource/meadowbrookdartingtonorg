@@ -205,6 +205,17 @@ describe('overdue', () => {
     }
   });
 
+  test('a longer alert_days waits that long, and still sends once', () => {
+    const on = (d: string, alertDays: number, lastEmailAt: Date | null = null) =>
+      overdueDecision({ ...base, alertDays, lastTestAt: LAST, lastEmailAt, now: night(d) });
+    assert.equal(on('2026-12-21', 4).send, false, '3 days late');
+    assert.deepEqual([on('2026-12-22', 4).send, on('2026-12-22', 4).daysOverdue], [true, 4]);
+    assert.equal(on('2026-12-23', 4, night('2026-12-22')).send, false);
+    for (let days = 1; days <= 16; days += 1) {
+      for (let d = 12; d <= 31; d += 1) assert.ok(on(`2026-12-${d}`, days).daysOverdue >= days);
+    }
+  });
+
   test('Fridays before the check started watching do not count', () => {
     const watchingSince = new Date('2026-12-19T09:00:00Z');
     assert.equal(overdueDecision({ ...base, watchingSince, lastTestAt: null, now: night('2026-12-20') }).send, false);
@@ -612,7 +623,7 @@ describe('the rota', () => {
       (({ send, reason, fridayKey }) => ({ send, reason, fridayKey }))(rotaReminderDecision(thu, new Date('2026-12-11T10:00:00Z'))),
       { send: true, reason: 'due', fridayKey: '2026-12-18' });
     assert.equal(rotaReminderDecision(thu, new Date('2026-12-15T10:00:00Z')).reason, 'tested-this-week');
-    assert.equal(rotaReminderDecision(new Date('2026-12-16T20:00:00Z'), null).reason, 'not-thursday');
+    assert.equal(rotaReminderDecision(new Date('2026-12-16T20:00:00Z'), null).reason, 'not-reminder-day');
     // BST: 20:00 London on a Thursday in June is 19:00 UTC.
     assert.equal(rotaReminderDecision(new Date('2026-06-18T19:00:00Z'), null).reason, 'due');
   });
@@ -742,6 +753,24 @@ describe('the rota', () => {
     assert.ok(t.sent.some((e) => e.to === 'it@meadowbrookdartington.org' && /rota reminder problem/.test(e.subject)));
   });
 
+  test('a Thursday that could not send is retried on Friday, worded for today, and only then', async () => {
+    let remindedFor: string | null = null; let down = true;
+    const t = rotaDeps({
+      claimRotaReminder: async (k: string) => remindedFor !== k,
+      markRotaReminded: async (k: string) => { remindedFor = k; },
+    });
+    const got: Email[] = [];
+    t.deps.send = async (e: Email) => { if (down) throw new Error('brevo down'); got.push(e); };
+    const run = (d: string) => remindRota(t.deps, new Date(`2026-12-${d}T20:00:00Z`), LAST_WEEK, 'hs@x', 'https://x');
+    assert.equal((await run('17')).reason, 'failed');
+    down = false;
+    assert.equal((await run('18')).reason, 'sent');
+    assert.match(got[0].subject, /Your turn today \(Fri 18 Dec\)/);
+    assert.ok(!/tomorrow/i.test(got[0].text!));
+    assert.equal((await run('18')).reason, 'claimed', 'a reminded Friday sends nothing more');
+    assert.equal((await run('19')).reason, 'not-reminder-day');
+  });
+
   test('an unreadable Rota tab tells it@ and claims nothing', async () => {
     let claimed = 0;
     const t = rotaDeps({ getRota: async () => { throw new Error('403'); }, claimRotaReminder: async () => { claimed += 1; return true; } });
@@ -753,7 +782,7 @@ describe('the rota', () => {
 
   test('not on a Thursday, and not without rota deps', async () => {
     const t = rotaDeps();
-    assert.equal((await remindRota(t.deps, new Date('2026-12-16T20:00:00Z'), LAST_WEEK, 'hs@x', 'https://x')).reason, 'not-thursday');
+    assert.equal((await remindRota(t.deps, new Date('2026-12-16T20:00:00Z'), LAST_WEEK, 'hs@x', 'https://x')).reason, 'not-reminder-day');
     assert.equal((await remindRota({ send: t.deps.send }, THU, LAST_WEEK, 'hs@x', 'https://x')).reason, 'off');
   });
 
