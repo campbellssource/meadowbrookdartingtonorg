@@ -5,7 +5,7 @@ import { toRoomConfig } from '../src/lib/booking/config.ts';
 import { londonToInstant } from '../src/lib/booking/time.ts';
 import type { Interval } from '../src/lib/booking/time.ts';
 import {
-  addDays, buildWeek, clock, mondayOf, resolveWeek, weekWindow,
+  addDays, buildWeek, clock, mondayOf, pickableDays, resolveDay, resolveWeek, weekWindow,
 } from '../src/lib/booking/week-view.ts';
 
 const room = (bufferMins: number, extra = {}) =>
@@ -49,6 +49,14 @@ describe('choosing the week', () => {
     const late = resolveWeek('2099-01-01', now, 180);
     // 180 days on from 22 December is 20 June 2027.
     assert.deepEqual([late.start, late.next], ['2027-06-14', null]);
+  });
+
+  test('a chosen day must be one the picker offers', () => {
+    assert.deepEqual(pickableDays(now, 180), { min: '2026-12-22', max: '2027-06-20' });
+    for (const ok of ['2026-12-22', '2027-03-10', '2027-06-20']) assert.equal(resolveDay(ok, now, 180), ok);
+    for (const bad of [null, '', 'soon', '2027-02-30', '2026-12-21', '2027-06-21']) {
+      assert.equal(resolveDay(bad, now, 180), null, String(bad));
+    }
   });
 
   test('"this week" follows London, not UTC', () => {

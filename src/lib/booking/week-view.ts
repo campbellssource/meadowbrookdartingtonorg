@@ -113,6 +113,22 @@ export function resolveWeek(requested: string | null, now: Date, maxAdvanceDays:
   };
 }
 
+/** The days the date picker offers: today to the furthest ahead anyone can book. */
+export function pickableDays(now: Date, maxAdvanceDays: number): { min: LocalDate; max: LocalDate } {
+  const min = instantToLocalDate(now);
+  return { min, max: addDays(min, maxAdvanceDays) };
+}
+
+/**
+ * The day asked for with `?day=`, or null if it is not one the picker offers. Null
+ * rather than the nearest day: marking a different date as theirs would mislead.
+ */
+export function resolveDay(requested: string | null, now: Date, maxAdvanceDays: number): LocalDate | null {
+  if (!requested || !isRealDate(requested)) return null;
+  const { min, max } = pickableDays(now, maxAdvanceDays);
+  return requested >= min && requested <= max ? requested : null;
+}
+
 /** From London midnight on the first day to London midnight after the last. */
 export function weekWindow(week: Pick<Week, 'start'>): Interval {
   return {

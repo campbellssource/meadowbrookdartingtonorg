@@ -11,16 +11,20 @@ import { getBookableRooms } from '../lib/booking/config-reader.ts';
 import { fetchBusy } from '../lib/booking/calendar.ts';
 import { cached, rateLimitLocal, AVAILABILITY_TTL_MS } from '../lib/booking/cache.ts';
 import { instantToLocalTime } from '../lib/booking/time.ts';
-import { buildWeek, clock, resolveWeek, weekWindow } from '../lib/booking/week-view.ts';
+import { buildWeek, clock, pickableDays, resolveDay, resolveWeek, weekWindow } from '../lib/booking/week-view.ts';
 import type { DayView } from '../lib/booking/week-view.ts';
 
 export const prerender = false;
 
 const now = new Date();
 const rooms = await getBookableRooms();
-const week = resolveWeek(
-  Astro.url.searchParams.get('week'), now, Math.max(0, ...rooms.map((r) => r.maxAdvanceDays)),
-);
+const maxAdvanceDays = Math.max(0, ...rooms.map((r) => r.maxAdvanceDays));
+// `?day=` comes from the date picker, `?week=` from the previous and next links.
+const query = Astro.url.searchParams;
+const requestedDay = query.get('day');
+const chosen = resolveDay(requestedDay, now, maxAdvanceDays);
+const week = resolveWeek(requestedDay ?? query.get('week'), now, maxAdvanceDays);
+const pickable = pickableDays(now, maxAdvanceDays);
 
 // Protects Google Calendar quota, as on /api/booking/availability. Its own key, so
 // browsing here never uses up someone's allowance on the booking form. Lower than
@@ -105,6 +109,19 @@ const groups = [
         </nav>
       </div>
 
+      <!-- A plain GET form, so it works without JavaScript and the result can be shared. -->
+      <form class="ra-pick" action="/room-availability#day" method="get">
+        <label for="ra-date">Check a date</label>
+        <input type="date" id="ra-date" name="day" required min={pickable.min} max={pickable.max} value={chosen ?? undefined} />
+        <button type="submit" class="mw-btn mw-btn-sm mw-btn-ink">Show this day</button>
+      </form>
+
+      {requestedDay && !chosen && (
+        <p class="ra-notice" role="alert">
+          We can't show that date. Pick one from today up to {maxAdvanceDays} days ahead.
+        </p>
+      )}
+
       {limited && (
         <p class="ra-notice" role="alert">
           You have looked at a lot of weeks in a short time, so we have paused this page
@@ -137,8 +154,8 @@ const groups = [
         const list = (
           <ol class="ra-days">
             {group.days.map((day) => (
-              <li class:list={['ra-day', { today: day.isToday, past: day.isPast }]} aria-current={day.isToday ? 'date' : undefined}>
-                <h3>{day.label}{day.isToday && ' '}{day.isToday && <span class="ra-today">Today</span>}</h3>
+              <li id={day.date === chosen ? 'day' : undefined} class:list={['ra-day', { today: day.isToday, past: day.isPast, chosen: day.date === chosen }]} aria-current={day.isToday ? 'date' : undefined}>
+                <h3>{day.label}{day.isToday && ' '}{day.isToday && <span class="ra-today">Today</span>}{day.date === chosen && ' '}{day.date === chosen && <span class="ra-today ra-yours">Your date</span>}</h3>
                 <ul class="ra-cells">
                   {day.rooms.map((r) => (
                     <li class="ra-cell">
@@ -180,7 +197,7 @@ const groups = [
 
   /* The site header is sticky, so #week has to stop short of it. */
   section.ra-sect { padding-top: var(--space-5); scroll-margin-top: 76px; }
-  .ra-sect a:focus-visible, .ra-hero a:focus-visible, .ra-gone summary:focus-visible {
+  .ra-sect a:focus-visible, .ra-pick input:focus-visible, .ra-pick button:focus-visible, .ra-hero a:focus-visible, .ra-gone summary:focus-visible {
     outline: 3px solid var(--ink); outline-offset: 2px;
   }
 
@@ -192,6 +209,12 @@ const groups = [
   /* Back to this week, once you have paged away from it. */
   .ra-back { background: transparent; box-shadow: inset 0 0 0 1.5px var(--sand); }
   .ra-step:hover { background: var(--sand); }
+
+  .ra-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-5); }
+  .ra-pick label { font-size: 15px; font-weight: 600; }
+  /* 16px, or iOS zooms the page when the field is tapped. */
+  .ra-pick input { font: inherit; font-size: 16px; color: var(--fg); background: #fff; border: 1.5px solid var(--ink-mute); border-radius: var(--r-md); padding: 8px 12px; min-height: 44px; }
+  .ra-pick button { min-height: 44px; }
 
   .ra-notice { background: var(--bg-elevated); border-left: 6px solid var(--ember); border-radius: var(--r-md); padding: var(--space-4); margin: 0 0 var(--space-5); }
 
@@ -215,8 +238,12 @@ const groups = [
     border-left: 6px solid transparent;
   }
   .ra-day.today { border-left-color: var(--green-dark); }
+  .ra-day { scroll-margin-top: 110px; }
+  .ra-day.chosen { border-left-color: var(--ink); box-shadow: 0 0 0 2px var(--ink); }
   .ra-day h3 { font-family: var(--font-body); font-size: 16px; font-weight: 700; line-height: 1.3; letter-spacing: 0; margin: 0; }
   .ra-today { display: table; margin-top: 6px; font-size: 12px; font-weight: 700; background: var(--green-dark); color: #fff; border-radius: var(--r-pill); padding: 3px 10px; }
+
+  .ra-yours { background: var(--ink); }
 
   .ra-cells { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--space-4) var(--space-5); }
   .ra-cell { min-width: 0; font-size: 14px; line-height: 1.45; }
