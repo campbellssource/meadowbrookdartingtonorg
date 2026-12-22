@@ -27,8 +27,9 @@ name: PR preview
 #     created here on every deploy and deleted when the PR closes. Its signature
 #     key is a sandbox key, passed as a masked env var on that PR's revision.
 #     Square caps how many subscriptions the sandbox may have. A PR opened past
-#     the cap still gets its preview, without a webhook: test donations there are
-#     charged but not recorded, and the PR comment says so.
+#     the cap still gets its preview, without a webhook. Donations are
+#     still recorded, by /api/donate straight after the charge, but there is no
+#     webhook to retry a failed recording or to mark refunds. The PR comment says so.
 #
 # Security, since the repo is public:
 #   - Uses `pull_request`, never `pull_request_target`, so PR code never runs
@@ -111,7 +112,7 @@ jobs:
             # Other open PRs hold every slot. Only /donate needs this, so carry on.
             # The empty key makes the webhook endpoint refuse everything, and
             # replaces any key inherited from another PR's revision.
-            echo "::warning::Square's sandbox webhook limit is reached, so donations will not be recorded on this preview. Close a PR and re-run this job if you need them."
+            echo "::warning::Square's sandbox webhook limit is reached, so this preview has no donation webhook: donations are still recorded, but a failed recording is not retried and refunds are not picked up. Close a PR and re-run this job if you need those."
             echo "url=$URL" >> "$GITHUB_OUTPUT"
             echo "key=" >> "$GITHUB_OUTPUT"
             exit 0
@@ -158,7 +159,7 @@ jobs:
         run: |
           DONATIONS="Donations run in the Square sandbox (test card 4111 1111 1111 1111) and record to the preview database and the TEST copy of the Gift Aid sheet."
           if [ "$HAS_WEBHOOK" != "true" ]; then
-            DONATIONS="**Donations are not recorded on this preview:** other open PRs are using all of Square's sandbox webhooks. To test /donate here, close one and re-run this job."
+            DONATIONS="$DONATIONS **This preview has no donation webhook**, because other open PRs are using all of Square's sandbox ones: a failed recording is not retried, and refunds are not picked up. To test those here, close one and re-run this job."
           fi
           MARKER='<!-- pr-preview -->'
           BODY="$MARKER
