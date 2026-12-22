@@ -26,6 +26,12 @@ export const WORKSPACE_DOMAIN = 'meadowbrookdartington.org';
 
 export const SESSION_DAYS = 30;
 export const LINK_MINUTES = 15;
+/**
+ * The link inside a rota reminder. It is sent on Thursday morning for a test on
+ * Friday that may be done late, so it lasts until the next reminder. Still single
+ * use, and still refused if the tester is no longer Active when it is used.
+ */
+export const REMINDER_LINK_MINUTES = 7 * 24 * 60;
 
 function key(): string {
   const s = env('BOOKING_MAGIC_LINK_SECRET');
@@ -95,8 +101,8 @@ export function activeTester(testers: Tester[], email: string): Tester | null {
   return testers.find((t) => t.active && t.email === e) ?? null;
 }
 
-export function issueLink(email: string, now = new Date()): { token: string; jti: string; expires: Date } {
-  const exp = Math.floor(now.getTime() / 1000) + LINK_MINUTES * 60;
+export function issueLink(email: string, now = new Date(), minutes = LINK_MINUTES): { token: string; jti: string; expires: Date } {
+  const exp = Math.floor(now.getTime() / 1000) + minutes * 60;
   const jti = randomUUID();
   return { token: signValue(key(), { typ: 'l', jti, email: email.toLowerCase(), exp } satisfies LinkPayload), jti, expires: new Date(exp * 1000) };
 }

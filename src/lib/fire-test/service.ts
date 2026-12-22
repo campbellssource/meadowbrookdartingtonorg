@@ -10,12 +10,14 @@ import { alertEmail } from '../booking/email.ts';
 /** Subject tag on it@ alerts, so they are not filed as booking problems. */
 const TAG = 'Fire alarm';
 import type { Identity, Tester } from './auth.ts';
-import { activeTester, issueLink } from './auth.ts';
-import type { CallPoint, FireTest } from './log.ts';
-import { overdueDecision, rowFor, validateForm } from './log.ts';
+import { activeTester, issueLink, isWorkspaceEmail, REMINDER_LINK_MINUTES } from './auth.ts';
+import type { CallPoint, FireTest, RotaEntry } from './log.ts';
+import {
+  londonShortDay, nextDue, overdueDecision, rotaFor, rotaReminderDecision, rowFor, validateForm,
+} from './log.ts';
 import type { FireSettings } from './sheet.ts';
-import { DEFAULT_ALERT_EMAIL, DEFAULT_OVERDUE_DAYS } from './sheet.ts';
-import { faultEmail, linkEmail, overdueEmail } from './email.ts';
+import { DEFAULT_ALERT_EMAIL, DEFAULT_OVERDUE_ALERT_DAYS } from './sheet.ts';
+import { FACILITIES_EMAIL, faultEmail, linkEmail, overdueEmail, rotaChatText, rotaReminderEmail } from './email.ts';
 
 export interface SubmitDeps {
   saveTest(t: FireTest): Promise<void>;
@@ -144,10 +146,156 @@ export interface DailyDeps {
   getSettings(): Promise<FireSettings>;
   send(e: Email): Promise<void>;
   now(): Date;
+  /** The Thursday rota reminder. Absent: no reminder (and the tests that predate it). */
+  rota?: RotaDeps;
+}
+
+export interface RotaDeps {
+  getRota(): Promise<RotaEntry[]>;
+  callPoints(): Promise<CallPoint[]>;
+  lastTestedByCallPoint(nos: string[]): Promise<{ callPointNo: string; at: Date }[]>;
+  /** Once per Friday, with a lease (`store.ts`). */
+  claimRotaReminder(fridayKey: string, now: Date): Promise<boolean>;
+  markRotaReminded(fridayKey: string): Promise<void>;
+  releaseRotaReminder(): Promise<void>;
+  /** For the sign-in link in each email. */
+  getTesters(): Promise<Tester[]>;
+  recordLink(jti: string, email: string, expires: Date): Promise<void>;
+  /** The Facilities Chat space. Absent (no webhook set): emailed to it instead. */
+  postChat?(text: string): Promise<void>;
+}
+
+/** For the overdue email, which must go even if this cannot be worked out. */
+async function dueCallPoint(r: RotaDeps | undefined): Promise<CallPoint | null> {
+  if (!r) return null;
+  try {
+    const cps = await r.callPoints();
+    return nextDue(cps, await r.lastTestedByCallPoint(cps.map((c) => c.no)));
+  } catch (err) {
+    console.error('fire-test: could not work out the next call point', err);
+    return null;
+  }
+}
+
+export type RotaReport =
+  | { sent: 0; reason: 'not-reminder-day' | 'tested-this-week' | 'no-call-points' | 'claimed' | 'rota-unreadable' | 'failed' | 'off' }
+  | { sent: number; reason: 'sent'; callPoint: string; fallback: boolean };
+
+/**
+ * Thursday morning: remind the group on the Rota tab for the call point due
+ * tomorrow. The DRA's row is the Facilities Chat space; the businesses' are
+ * emails, each with that person's own sign-in link. Nobody on it: the H&S
+ * address, saying so. If nothing could be sent, Friday's run tries again. Never throws: a broken reminder must not stop the sheet
+ * sync or the overdue email.
+ */
+export async function remindRota(
+  deps: Pick<DailyDeps, 'send'> & { rota?: RotaDeps }, now: Date, lastTestAt: Date | null,
+  alertTo: string, pageUrl: string,
+): Promise<RotaReport> {
+  const r = deps.rota;
+  if (!r) return { sent: 0, reason: 'off' };
+  const decision = rotaReminderDecision(now, lastTestAt);
+  if (!decision.send) return { sent: 0, reason: decision.reason as 'not-reminder-day' | 'tested-this-week' };
+  try {
+    const cps = await r.callPoints();
+    const history = await r.lastTestedByCallPoint(cps.map((c) => c.no));
+    const due = nextDue(cps, history);
+    if (!due) return { sent: 0, reason: 'no-call-points' };
+    let entries: RotaEntry[];
+    try {
+      entries = await r.getRota();
+    } catch (err) {
+      console.error('fire-test: could not read Rota', err);
+      await safeSend(deps, alertEmail(' Fire alarm Rota unreadable', [
+        "The Thursday rota reminder could not read the Rota tab, so nobody was reminded about this week's test.",
+        ...(decision.late ? [] : ['It tries once more tomorrow morning.']),
+        '', `Error: ${err instanceof Error ? err.message : String(err)}`,
+      ], TAG));
+      return { sent: 0, reason: 'rota-unreadable' };
+    }
+    if (!(await r.claimRotaReminder(decision.fridayKey, now))) return { sent: 0, reason: 'claimed' };
+    const people = rotaFor(entries, due.no);
+    const fallback = people.length === 0;
+    const lastTested = history.filter((h) => h.callPointNo === due.no)
+      .reduce<Date | null>((a, h) => (!a || h.at > a ? h.at : a), null);
+    const base = { callPoint: due, friday: decision.friday, late: decision.late, lastTested, pageUrl };
+    const failed: string[] = [];
+    const problems: string[] = [];
+    let sent = 0;
+    const email = async (e: Email): Promise<void> => {
+      try {
+        await deps.send(e);
+        sent += 1;
+      } catch (err) {
+        console.error('fire-test: rota reminder failed', { to: e.to, err });
+        failed.push(e.to);
+      }
+    };
+
+    if (fallback) await email(rotaReminderEmail({ ...base, to: alertTo, name: '', fallback }));
+
+    if (people.some((p) => p.channel === 'chat')) {
+      let posted = false;
+      if (r.postChat) {
+        try {
+          await r.postChat(rotaChatText(base));
+          posted = true;
+          sent += 1;
+        } catch (err) {
+          console.error('fire-test: Chat post failed', err);
+          problems.push(`The post to the Facilities Chat space failed (${err instanceof Error ? err.message : String(err)}), so it was emailed to ${FACILITIES_EMAIL} instead.`);
+        }
+      }
+      if (!posted) await email(rotaReminderEmail({ ...base, to: FACILITIES_EMAIL, name: '', organisation: 'DRA' }));
+    }
+
+    const emailed = people.filter((p) => p.channel === 'email');
+    // A Testers read that fails costs people the link, not the reminder.
+    const testers = emailed.length ? await r.getTesters().catch((err) => {
+      console.error('fire-test: could not read Testers', err);
+      return null;
+    }) : null;
+    for (const p of emailed) {
+      let signInUrl: string | null = null;
+      if (!isWorkspaceEmail(p.email)) {
+        if (testers && !activeTester(testers, p.email)) {
+          problems.push(`${p.email} is on the Rota tab but is not an Active tester, so their reminder had no sign-in link and they cannot open the page. Add them to the Testers tab.`);
+        } else if (testers) {
+          try {
+            const { token, jti, expires } = issueLink(p.email, now, REMINDER_LINK_MINUTES);
+            await r.recordLink(jti, p.email, expires);
+            signInUrl = `${pageUrl}/link?t=${encodeURIComponent(token)}`;
+          } catch (err) {
+            console.error('fire-test: could not issue a reminder link', { to: p.email, err });
+          }
+        }
+      }
+      await email(rotaReminderEmail({
+        ...base, to: p.email, name: p.name, organisation: p.organisation, signInUrl,
+        sharedWith: emailed.filter((o) => o !== p).map((o) => o.name || o.email),
+      }));
+    }
+    if (sent === 0) {
+      await r.releaseRotaReminder().catch((e) => console.error('fire-test: could not release rota lease', e));
+    } else {
+      await r.markRotaReminded(decision.fridayKey).catch((e) => console.error('fire-test: could not record rota reminder', e));
+    }
+    if (failed.length) problems.unshift(`It could not be sent to: ${failed.join(', ')}.`);
+    if (problems.length) {
+      await safeSend(deps, alertEmail(' Fire alarm rota reminder problem', [
+        `The reminder about this week's test (call point ${due.no}) had a problem.`, '', ...problems,
+        ...(sent === 0 && !decision.late ? ['', 'Nobody was reminded. It tries once more tomorrow morning.'] : []),
+      ], TAG));
+    }
+    return sent ? { sent, reason: 'sent', callPoint: due.no, fallback } : { sent: 0, reason: 'failed' };
+  } catch (err) {
+    console.error('fire-test: rota reminder step failed', err);
+    return { sent: 0, reason: 'failed' };
+  }
 }
 
 export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
-  synced: number; syncFailed: number; overdue: { sent: boolean; daysSince: number };
+  synced: number; syncFailed: number; overdue: { sent: boolean; daysOverdue: number }; rota: RotaReport;
 }> {
   let synced = 0; let syncFailed = 0;
   for (const t of await deps.unsyncedTests()) {
@@ -179,10 +327,10 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
     settings = await deps.getSettings();
   } catch (err) {
     console.error('fire-test: could not read Settings', err);
-    settings = { panelCode: null, alertEmail: DEFAULT_ALERT_EMAIL, overdueDays: DEFAULT_OVERDUE_DAYS };
+    settings = { panelCode: null, alertEmail: DEFAULT_ALERT_EMAIL, overdueAlertDays: DEFAULT_OVERDUE_ALERT_DAYS };
     await safeSend(deps, alertEmail(' Fire alarm test Settings unreadable', [
       'The daily fire alarm job could not read the Settings tab, so the overdue check used the defaults',
-      `(${DEFAULT_OVERDUE_DAYS} days, ${DEFAULT_ALERT_EMAIL}). Check the service account can still open the sheet.`,
+      `(${DEFAULT_OVERDUE_ALERT_DAYS} days after a missed Friday, ${DEFAULT_ALERT_EMAIL}). Check the service account can still open the sheet.`,
       '', `Error: ${err instanceof Error ? err.message : String(err)}`,
     ], TAG));
   }
@@ -191,20 +339,24 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
   const state = await deps.overdueState(now);
   const decision = overdueDecision({
     now, lastTestAt: last?.at ?? null, watchingSince: state.watchingSince,
-    lastEmailAt: state.lastEmailAt, overdueDays: settings.overdueDays,
+    lastEmailAt: state.lastEmailAt, alertDays: settings.overdueAlertDays,
   });
   let sent = false;
   if (decision.send && await deps.claimOverdueEmail(state.lastEmailAt, now)) {
     // lastEmailAt moves only below, once the email has gone (see claimOverdueEmail).
     try {
-      await deps.send(overdueEmail(settings.alertEmail, decision.daysSince, recent, pageUrl));
+      await deps.send(overdueEmail({
+        to: settings.alertEmail, friday: decision.friday, daysOverdue: decision.daysOverdue,
+        due: await dueCallPoint(deps.rota), recent, pageUrl,
+      }));
       sent = true;
     } catch (err) {
       console.error('fire-test: overdue email failed', err);
       await deps.releaseOverdueEmail()
         .catch((e) => console.error('fire-test: could not release overdue lease', e));
       await safeSend(deps, alertEmail(' Fire alarm overdue email FAILED', [
-        `No fire alarm test for ${decision.daysSince} days, and the reminder to ${settings.alertEmail} could not be sent.`,
+        `The test due ${londonShortDay(decision.friday)} has not been logged, and the email about it to ${settings.alertEmail} could not be sent.`,
+        'The job tries again tomorrow morning.',
       ], TAG));
     }
   }
@@ -213,5 +365,6 @@ export async function runDaily(deps: DailyDeps, pageUrl: string): Promise<{
     // a duplicate reminder is better than a missed one.
     await deps.markOverdueEmailed(now).catch((e) => console.error('fire-test: could not record overdue email', e));
   }
-  return { synced, syncFailed, overdue: { sent, daysSince: decision.daysSince } };
+  const rota = await remindRota(deps, now, last?.at ?? null, settings.alertEmail, pageUrl);
+  return { synced, syncFailed, overdue: { sent, daysOverdue: decision.send ? decision.daysOverdue : 0 }, rota };
 }

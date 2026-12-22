@@ -19,6 +19,7 @@ import { getSettings } from '../../lib/fire-test/sheet.ts';
 import { lastTestedByCallPoint, recentTests } from '../../lib/fire-test/store.ts';
 import { CHECKS, ORGANISATIONS, fillCode, nextDue, recentFor } from '../../lib/fire-test/log.ts';
 import type { RecentRow } from '../../lib/fire-test/log.ts';
+import { getRoomsToday } from '../../lib/fire-test/rooms-reader.ts';
 import { videoFor } from '../../lib/fire-test/video.ts';
 
 export const prerender = false;
@@ -59,7 +60,10 @@ let sheetProblem = false;
 let recent: RecentRow[] = [];
 let due: ReturnType<typeof nextDue> = null;
 let historyProblem = false;
+let roomsNow: Awaited<ReturnType<typeof getRoomsToday>> | null = null;
 if (who) {
+  // Started first and awaited last, so it runs alongside the reads below. Never throws.
+  const roomsPending = getRoomsToday();
   try { panelCode = (await getSettings()).panelCode; } catch (err) {
     sheetProblem = true;
     console.error('fire-test: could not read Settings', err instanceof Error ? err.message : String(err));
@@ -76,6 +80,7 @@ if (who) {
     due = content.callPoints[0] ?? null;
     console.error('fire-test: could not read history', err instanceof Error ? err.message : String(err));
   }
+  roomsNow = await roomsPending;
 }
 
 const esc = (s: string): string => s
@@ -145,7 +150,7 @@ const meKnown = !!(who?.name && meOrg);
           <div class="fa-due">
             <span class="fa-due-label">Next call point due</span>
             <span class="fa-due-value">{due ? `${due.no} – ${due.location}` : '—'}</span>
-            {due?.area === 'Pizza Logica' && <span class="fa-due-note">In Pizza Logica's area: let them know before you test.</span>}
+            {due && due.area !== 'DRA' && due.area !== who.org && <span class="fa-due-note">In {due.area}'s area: let them know before you test.</span>}
           </div>
 
           <div class="fa-code" aria-label="Alarm panel code">
@@ -155,7 +160,18 @@ const meKnown = !!(who?.name && meOrg);
               : <span class="fa-code-missing">{sheetProblem ? "Can't reach the sheet right now. Ask the H&S team for the code." : 'Not set in the sheet yet. Ask the H&S team.'}</span>}
           </div>
 
-          {content.beforeYouStart && <p class="fa-before">{content.beforeYouStart}</p>}
+          {content.beforeYouStart && <p class="fa-before" set:html={rich(content.beforeYouStart)} />}
+
+          {roomsNow && (
+            <section class:list={['fa-rooms', `fa-rooms-${roomsNow.status}`]} aria-labelledby="fa-rooms-title">
+              <h2 id="fa-rooms-title" class="fa-due-label">Rooms today</h2>
+              <p class="fa-rooms-now">{roomsNow.headline}</p>
+              {roomsNow.rooms.length > 0 && (
+                <dl>{roomsNow.rooms.map((r) => <div><dt>{r.name}</dt><dd>{r.text}</dd></div>)}</dl>
+              )}
+              <p class="fa-note">Checked at {roomsNow.checkedAt}; reload to update. This doesn't cover events in Things Happen Here or Pizza Logica.</p>
+            </section>
+          )}
 
           {video?.kind === 'embed' && (
             <div class:list={['fa-video', { 'fa-video-portrait': video.portrait }]}><iframe src={video.src} title="How to test the fire alarm" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></div>
@@ -378,6 +394,15 @@ const meKnown = !!(who?.name && meOrg);
   .fa-code-value { font-family: ui-monospace, monospace; font-size: 24px; font-weight: 700; letter-spacing: 0.08em; }
   .fa-code-missing { font-size: 15px; }
   .fa-before { font-size: 15px; line-height: 1.55; padding: 12px 14px; border-left: 4px solid var(--sand); background: #fff; border-radius: 6px; }
+  .fa-rooms { background: #fff; border-left: 4px solid var(--sand); border-radius: 6px; padding: 12px 14px; margin: 12px 0; }
+  .fa-rooms-free { border-left-color: #74A953; }
+  .fa-rooms-wait, .fa-rooms-none, .fa-rooms-unknown { border-left-color: #B3261E; }
+  .fa-rooms h2 { margin: 0; font-family: inherit; font-weight: 400; line-height: 1.4; }
+  .fa-rooms-now { margin: 2px 0 10px; font-size: 17px; font-weight: 700; line-height: 1.4; }
+  .fa-rooms dl { margin: 0; font-size: 15px; line-height: 1.45; }
+  .fa-rooms dl div { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--paper-deep); }
+  .fa-rooms dt { flex: 0 0 7.5em; font-weight: 600; }
+  .fa-rooms dd { margin: 0; }
   .fa-video { position: relative; aspect-ratio: 16 / 9; margin: 16px 0; border-radius: 12px; overflow: hidden; background: #000; }
   .fa-video-portrait { aspect-ratio: 9 / 16; max-width: 360px; margin-left: auto; margin-right: auto; }
   .fa-video iframe, .fa-video video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }

@@ -61,12 +61,18 @@ blocked"), so plain ADC can't reach Sheets. Instead set
 place in its `Responses` protection (both set up on 2026-12-14; the share expires 2026-12-21, so
 re-share it when you next test locally).
 
-Daily job, 20:00 London. Overdue means 8 full days since the last test, so an evening run is what
-flags a missed Friday on the Saturday (for any Friday test logged before 20:00):
+Facilities Chat posts use an incoming webhook, held in Secret Manager (project
+`meadowbrookdartington`) as `FIRE_TEST_CHAT_WEBHOOK_URL`. It is the booking system's alerts webhook
+(`GOOGLE_CHAT_WEBHOOK_URL` in `ttlock-calendar-integration`), stored on 2026-12-22, so posts appear
+under that webhook's name. The URL contains its own key: never put it in this repo. If it is ever
+replaced in Chat, add a new version here as well as there, then redeploy. Without it, or if a post
+fails, the DRA's reminder is emailed to facilities@, which posts to the same space.
+
+Daily job, 09:00 London (moved from 20:00 on 2026-12-22): Thursday's run sends the rota reminder, Sunday's flags a missed Friday:
 
 ```bash
 gcloud scheduler jobs create http fire-test-overdue --project=meadowbrook-booking \
-  --location=europe-west2 --schedule="0 20 * * *" --time-zone="Europe/London" \
+  --location=europe-west2 --schedule="0 9 * * *" --time-zone="Europe/London" \
   --uri="https://meadowbrookdartington.org/api/fire-test/cron/overdue" --http-method=POST \
   --headers="Origin=https://meadowbrookdartington.org" --attempt-deadline=180s \
   --oidc-service-account-email=booking-scheduler@meadowbrook-booking.iam.gserviceaccount.com \
@@ -100,7 +106,7 @@ booking-app impersonation above. Run the daily job locally with
 
 The sheet was built by Claude, with:
 
-- tabs `Responses`, `Testers`, `Settings`, `Summary`
+- tabs `Responses`, `Testers`, `Rota`, `Settings`, `Summary`
 - `Responses` protected so only Michael can edit it (plus `site-preview-runtime` on the test copy)
 - `Summary` holding formulas (last tested per call point, next due, tests and fails per month)
 
@@ -114,6 +120,12 @@ Still to do by hand on **Fire alarm test log**:
       account exists. Without this, every append fails. Tests are still kept in Firestore, and
       `it@` is alerted.
 - [ ] Share with the domain as Editor, if drive membership doesn't already give that.
+- [x] `Rota`: three groups, filled in 2026-12-22. DRA is one row with `Chat` in the email column;
+      each business has a row per person. Everyone emailed also needs an Active `Testers` row.
+      Changes reach the Thursday reminder within 5 minutes.
+- [ ] `Rota` and `Testers`: replace Pizza Logica's placeholder address once they agree.
+- [ ] `Settings`: delete the old `overdue_days` row once the group rota is deployed.
+      `overdue_alert_days` replaces it.
 
 ## Before the QR goes up
 

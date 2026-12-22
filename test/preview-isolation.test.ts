@@ -34,6 +34,7 @@ describe('PR previews stay away from production data and money', () => {
     assert.match(preview, /FIRE_TEST_SHEET_ID=1OQuRVldZLcY6jZbhwcodYgrRViGU5JYlbkWxeO94XG0/);
     assert.ok(!preview.includes('1LqxAIZDXyrablZvO-OeiZLeoFh0FRhvGX6PQ2DfVFlI'), 'the real fire alarm log');
     assert.doesNotMatch(preview, /FIRE_TEST_SHEETS_IMPERSONATE_SA/);
+    assert.doesNotMatch(preview, /FIRE_TEST_CHAT_WEBHOOK_URL/, 'previews must not post to the Facilities space');
     assert.match(deploy, /FIRE_TEST_SHEET_ID=1LqxAIZDXyrablZvO-OeiZLeoFh0FRhvGX6PQ2DfVFlI/);
   });
 

@@ -5,12 +5,14 @@
 // None of these ever contains the panel code.
 
 import type { Email } from '../booking/email.ts';
-import type { FireTest } from './log.ts';
-import { CHECKS, londonReadable } from './log.ts';
+import type { CallPoint, FireTest } from './log.ts';
+import { CHECKS, londonReadable, londonShortDay } from './log.ts';
 import { LINK_MINUTES } from './auth.ts';
 
 const SENDER = { name: 'Meadowbrook Dartington', email: 'bookings@meadowbrookdartington.org' };
 export const HS_EMAIL = 'healthandsafety@meadowbrookdartington.org';
+/** Posts into the same Chat space as the webhook: used if the webhook is not set or fails. */
+export const FACILITIES_EMAIL = 'facilities@meadowbrookdartington.org';
 
 const esc = (s: string): string => s
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -73,27 +75,109 @@ const recentHtml = (tests: FireTest[]): string => `<table role="presentation" st
 <span style="color:#5B4E42;">Call point ${esc(t.callPointNo)} – ${esc(t.callPointLocation)} · ${esc(londonReadable(t.at))}</span></td></tr>`).join('')
 }</table>`;
 
-/** `recent`: newest first, up to five. The first is the last test. */
-export function overdueEmail(to: string, daysSince: number, recent: FireTest[], pageUrl: string): Email {
-  const lead = `No weekly fire alarm test has been logged for ${daysSince} days.`;
-  const outro = ['Tests are due every Friday. Record one at:', pageUrl, '', 'This reminder repeats every 7 days until a test is logged.'];
+/**
+ * A Friday's test was missed. `recent`: newest first, up to five. `due`: the
+ * call point that is waiting, if it could be worked out.
+ */
+export function overdueEmail(input: {
+  to: string; friday: Date; daysOverdue: number; due: CallPoint | null; recent: FireTest[]; pageUrl: string;
+}): Email {
+  const { to, friday, daysOverdue, due, recent, pageUrl } = input;
+  const day = londonShortDay(friday);
+  const late = `${daysOverdue} day${daysOverdue === 1 ? '' : 's'} overdue`;
+  const lead = `The weekly fire alarm test due on ${day} has not been logged. It is ${late}.`;
+  const whose = due ? `Next to test: call point ${due.no} – ${due.location} (${due.area}).` : null;
+  const outro = 'Tests are due every Friday. You get this once for each Friday that is missed.';
   const text = [
-    lead, '',
+    lead, ...(whose ? [whose] : []), '',
     ...(recent.length
       ? [`The last ${recent.length === 1 ? 'test' : `${recent.length} tests`}:`, ...recent.map((t) => `- ${recentLine(t)}`)]
       : ['No test has been logged since the online log started.']),
-    '', ...outro,
+    '', 'Record a test at:', pageUrl, '', outro,
   ].join('\n');
   return {
     to, sender: SENDER, replyTo: HS_EMAIL,
-    subject: `[Fire alarm] Weekly test overdue — ${daysSince} days since the last one`,
+    subject: `[Fire alarm] Test due ${day} is ${late}${due ? ` (call point ${due.no}, ${due.area})` : ''}`,
     html: wrap('Fire alarm test overdue', `
-      <p style="margin:0 0 18px;">${esc(lead)}</p>
+      <p style="margin:0 0 ${whose ? 8 : 18}px;">${esc(lead)}</p>
+      ${whose ? `<p style="margin:0 0 18px;font-weight:600;">${esc(whose)}</p>` : ''}
       ${recent.length
         ? `<p style="margin:0 0 6px;font-weight:600;">The last ${recent.length === 1 ? 'test' : `${recent.length} tests`}</p>${recentHtml(recent)}`
         : '<p style="margin:0 0 18px;">No test has been logged since the online log started.</p>'}
       <p style="margin:0 0 18px;"><a href="${esc(pageUrl)}" style="display:inline-block;background:#74A953;color:#fff;text-decoration:none;padding:13px 22px;border-radius:999px;font-weight:600;">Record a test</a></p>
-      <p style="margin:0;font-size:14px;color:#5B4E42;">Tests are due every Friday. This reminder repeats every 7 days until a test is logged.</p>`),
+      <p style="margin:0;font-size:14px;color:#5B4E42;">${esc(outro)}</p>`),
+    text,
+  };
+}
+
+/** Someone else's area: a courtesy worth knowing. Their own: they know. */
+const areaNote = (cp: CallPoint, organisation: string): string[] =>
+  (cp.area && cp.area !== 'DRA' && cp.area !== organisation
+    ? [`It's in ${cp.area}'s area: let them know before you test.`] : []);
+
+/**
+ * The Thursday post in the Facilities Chat space. Plain text, short enough to
+ * read in a notification, and answered with an emoji rather than a reply.
+ */
+export function rotaChatText(input: { callPoint: CallPoint; friday: Date; pageUrl: string; late?: boolean }): string {
+  const { callPoint: cp, friday, pageUrl, late } = input;
+  return [
+    `Fire alarm test due ${late ? 'today' : 'tomorrow'} (${londonShortDay(friday)}): call point ${cp.no} – ${cp.location}.`,
+    ...areaNote(cp, 'DRA'),
+    'Please pick a time when none of the rooms are in use.',
+    "React 🙋 if you're going to do it, and ✅ when it's done.",
+    `How to do it, and where to record it: ${pageUrl}`,
+  ].join('\n');
+}
+
+/**
+ * The Thursday "your turn" email to someone on the Rota tab. `signInUrl` is
+ * their own single-use link; without one (staff, or not on the Testers tab) the
+ * button opens the page and they sign in there. `sharedWith`: who else in the
+ * group got it. `fallback`: nobody is on the rota for this call point, so it goes
+ * to the H&S address and says so. `late`: Friday's second chance, so it is due today.
+ */
+export function rotaReminderEmail(input: {
+  to: string; name: string; organisation?: string; callPoint: CallPoint; friday: Date;
+  lastTested: Date | null; pageUrl: string; signInUrl?: string | null; sharedWith?: string[]; fallback?: boolean; late?: boolean;
+}): Email {
+  const { to, name, organisation = '', callPoint: cp, friday, lastTested, pageUrl, signInUrl, sharedWith = [], fallback, late } = input;
+  const when = late ? 'today' : 'tomorrow';
+  const When = late ? 'Today' : 'Tomorrow';
+  const day = londonShortDay(friday);
+  const where = `call point ${cp.no} – ${cp.location}`;
+  const greeting = name ? `Hi ${name.split(/\s+/)[0]},` : 'Hi,';
+  const lead = fallback
+    ? `${When}'s weekly fire alarm test (${day}) is ${where}, and nobody is on the Rota tab for it. Please arrange for someone to test it.`
+    : `It's ${organisation ? `${organisation}'s` : 'your'} turn to do the weekly fire alarm test. ${When} (${day}) it's ${where}.`;
+  const facts = [
+    ...(sharedWith.length ? [`This has gone to ${sharedWith.join(' and ')} too, so please agree who's doing it.`] : []),
+    lastTested ? `Last tested: ${londonReadable(lastTested)}.` : 'It has not been tested since the online log started.',
+    ...areaNote(cp, organisation),
+    'Pick a time when none of the rooms are in use, and tell anyone in the building before you start.',
+  ];
+  const how = signInUrl
+    ? 'The button signs you in, then shows the steps, a video and the form to record it. Open it on the phone you\'ll take with you: the link works once, for 7 days, and then keeps that phone signed in for 30 days.'
+    : 'Steps, the video and the form are on the page once you sign in.';
+  const outro = fallback
+    ? 'Add people to the Rota tab of the Fire alarm test log to have them reminded instead.'
+    : "You're getting this because you're on the shared Meadowbrook fire alarm rota. If you can't do it this week, just reply.";
+  const url = signInUrl ?? pageUrl;
+  const text = [greeting, '', lead, '', ...facts, '', how, url, '', outro].join('\n');
+  return {
+    to, sender: SENDER, replyTo: HS_EMAIL,
+    subject: fallback
+      ? `[Fire alarm] Nobody on the rota for ${when}'s test — call point ${cp.no}, ${day}`
+      : `[Fire alarm] Your turn ${when} (${day}): call point ${cp.no} – ${cp.location}`,
+    html: wrap(fallback ? `${When}'s fire alarm test needs someone` : "It's your turn to test the fire alarm", `
+      <p style="margin:0 0 12px;">${esc(greeting)}</p>
+      <p style="margin:0 0 16px;">${esc(lead)}</p>
+      <p style="margin:0 0 16px;font-size:20px;font-weight:700;line-height:1.3;">Call point ${esc(cp.no)} – ${esc(cp.location)}<br />
+      <span style="font-size:15px;font-weight:400;color:#5B4E42;">${esc(day)}</span></p>
+      <ul style="margin:0 0 18px;padding-left:20px;line-height:1.55;">${facts.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+      <p style="margin:0 0 12px;"><a href="${esc(url)}" style="display:inline-block;background:#74A953;color:#fff;text-decoration:none;padding:13px 22px;border-radius:999px;font-weight:600;">Open the fire alarm test</a></p>
+      <p style="margin:0 0 18px;font-size:14px;color:#5B4E42;">${esc(how)}</p>
+      <p style="margin:0;font-size:14px;color:#5B4E42;">${esc(outro)}</p>`),
     text,
   };
 }

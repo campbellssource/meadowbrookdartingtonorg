@@ -13,6 +13,7 @@ import { env } from '../booking/env.ts';
 import { cached } from '../booking/cache.ts';
 import type { Tester } from './auth.ts';
 import { ID_COLUMN, LAST_COLUMN } from './log.ts';
+import type { RotaEntry } from './log.ts';
 
 const SCOPES = ['https://www.googleapis.com/auth/spreadsheets'];
 const BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -20,7 +21,7 @@ const BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 /** Testers and Settings are read on every request; this caps it (spec: ≤ 5 min). */
 export const SHEET_CACHE_MS = 5 * 60_000;
 
-export const TABS = { responses: 'Responses', testers: 'Testers', settings: 'Settings' } as const;
+export const TABS = { responses: 'Responses', testers: 'Testers', settings: 'Settings', rota: 'Rota' } as const;
 
 export const sheetId = (): string | null => env('FIRE_TEST_SHEET_ID') ?? null;
 
@@ -99,29 +100,63 @@ export function parseTesters(rows: string[][]): Tester[] {
     .filter((t) => t.email.includes('@'));
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * Rows under the header `Name, Email or Chat, Organisation, Call points, Active`.
+ * The word "Chat" in place of an address posts to the Facilities Chat space.
+ * Call points: numbers separated by commas or spaces ("16, 21"), or "All";
+ * blank also means all. Rows with neither are skipped. Active blank
+ * counts as active, so a new row works without ticking anything.
+ */
+export function parseRota(rows: string[][]): RotaEntry[] {
+  return rows.slice(1)
+    .map((r) => {
+      const cps = (r[3] ?? '').trim();
+      const active = (r[4] ?? '').trim();
+      const contact = (r[1] ?? '').trim().toLowerCase();
+      const channel = /^(google )?chat$/.test(contact) ? 'chat' as const : 'email' as const;
+      return {
+        name: (r[0] ?? '').trim(),
+        channel,
+        email: channel === 'chat' ? '' : contact,
+        organisation: (r[2] ?? '').trim(),
+        callPoints: !cps || /^all$/i.test(cps) ? 'all' as const
+          : cps.split(/[\s,;\/&]+|\band\b/i).map((x) => x.trim()).filter((x) => /^\d+$/.test(x)),
+        active: active === '' || truthy(active),
+      };
+    })
+    .filter((e) => e.channel === 'chat' || EMAIL_RE.test(e.email));
+}
+
 export interface FireSettings {
   /** Shown only to a valid session. Null if the cell is empty. */
   panelCode: string | null;
   alertEmail: string;
-  overdueDays: number;
+  /** Days after a missed Friday before H&S is emailed. */
+  overdueAlertDays: number;
 }
 
 export const DEFAULT_ALERT_EMAIL = 'healthandsafety@meadowbrookdartington.org';
-export const DEFAULT_OVERDUE_DAYS = 8;
+export const DEFAULT_OVERDUE_ALERT_DAYS = 2;
 
 /** Key/value rows under a `Key, Value` header. Unknown keys are ignored. */
 export function parseSettings(rows: string[][]): FireSettings {
   const map = new Map(rows.slice(1).map((r) => [(r[0] ?? '').trim().toLowerCase(), (r[1] ?? '').trim()]));
-  const days = Number.parseInt(map.get('overdue_days') ?? '', 10);
+  const days = Number.parseInt(map.get('overdue_alert_days') ?? '', 10);
   const alert = map.get('alert_email') ?? '';
   return {
     panelCode: map.get('panel_code') || null,
     alertEmail: /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(alert) ? alert : DEFAULT_ALERT_EMAIL,
-    overdueDays: Number.isFinite(days) && days > 0 ? days : DEFAULT_OVERDUE_DAYS,
+    overdueAlertDays: Number.isFinite(days) && days > 0 ? days : DEFAULT_OVERDUE_ALERT_DAYS,
   };
 }
 
 // --- Reads --------------------------------------------------------------
+
+export function getRota(): Promise<RotaEntry[]> {
+  return cached('firetest|rota', SHEET_CACHE_MS, async () => parseRota(await readValues(TABS.rota, 'A1:E')));
+}
 
 export function getTesters(): Promise<Tester[]> {
   return cached('firetest|testers', SHEET_CACHE_MS, async () => parseTesters(await readValues(TABS.testers, 'A1:D')));

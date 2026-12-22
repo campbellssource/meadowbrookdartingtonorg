@@ -215,33 +215,60 @@ export function recentFor(history: PastTest[], viewerIsWorkspace: boolean, n = 5
 }
 
 export const DAY_MS = 86_400_000;
-export const OVERDUE_REPEAT_DAYS = 7;
+
+// --- The test week ----------------------------------------------------------
+//
+// Tests are due on Fridays. One test in a Monday-to-Sunday week (London) covers
+// that week's Friday. The Thursday reminder and the overdue email both use this
+// one rule, so H&S is never told a test is late before anyone was asked to do it.
+
+/** `2026-12-18` and `Thu`, as London sees `d`. */
+export function londonDay(d: Date): { key: string; weekday: string } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: LONDON, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short',
+  }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { key: `${p.year}-${p.month}-${p.day}`, weekday: p.weekday };
+}
+
+/** Noon UTC on a `yyyy-mm-dd` day: the same calendar day in London all year. */
+export const dayDate = (key: string): Date => new Date(`${key}T12:00:00Z`);
+const addDays = (key: string, n: number): string =>
+  new Date(dayDate(key).getTime() + n * DAY_MS).toISOString().slice(0, 10);
+
+/** The Friday of the Monday-to-Sunday week that `dayKey` falls in. */
+export function fridayOfWeek(dayKey: string): string {
+  const sinceMonday = (dayDate(dayKey).getUTCDay() + 6) % 7;
+  return addDays(dayKey, 4 - sinceMonday);
+}
 
 /**
- * Whether the daily job should send the overdue email now.
+ * Whether the daily job should tell H&S that a Friday's test was missed.
  *
- * Overdue once nothing has been logged for `overdueDays` since the later of the
- * last test and when the check started watching (so launch day is not "overdue
- * since forever"). Sent once, then every 7 days until a test is logged; a test
- * after the last email resets it.
+ * Looks at the latest Friday at least `alertDays` ago (2: Sunday's run).
+ * Missed if nothing has been logged since the Monday of that week; a late test
+ * settles it. Sent once per missed Friday, so an ongoing gap repeats weekly. A
+ * failed send is retried by the next day's run. Fridays before the check
+ * started watching do not count.
  */
 export function overdueDecision(input: {
   now: Date;
   lastTestAt: Date | null;
   watchingSince: Date;
   lastEmailAt: Date | null;
-  overdueDays: number;
-}): { send: boolean; daysSince: number } {
-  const { now, lastTestAt, watchingSince, lastEmailAt, overdueDays } = input;
-  const since = lastTestAt && lastTestAt > watchingSince ? lastTestAt : watchingSince;
-  const daysSince = Math.floor((now.getTime() - since.getTime()) / DAY_MS);
-  if (now.getTime() - since.getTime() < overdueDays * DAY_MS) return { send: false, daysSince };
-  // An email sent before the last test belongs to a gap that has since closed.
-  if (lastEmailAt && lastEmailAt > since
-      && now.getTime() - lastEmailAt.getTime() < OVERDUE_REPEAT_DAYS * DAY_MS) {
-    return { send: false, daysSince };
-  }
-  return { send: true, daysSince };
+  alertDays: number;
+}): { send: boolean; friday: Date; daysOverdue: number } {
+  const { now, lastTestAt, watchingSince, lastEmailAt, alertDays } = input;
+  const today = londonDay(now).key;
+  let friday = fridayOfWeek(today);
+  // More than one step back when alertDays is long enough to reach past last Friday.
+  while (friday > addDays(today, -alertDays)) friday = addDays(friday, -7);
+  const daysOverdue = Math.round((dayDate(today).getTime() - dayDate(friday).getTime()) / DAY_MS);
+  const no = { send: false, friday: dayDate(friday), daysOverdue };
+  // yyyy-mm-dd strings compare in date order.
+  if (lastTestAt && londonDay(lastTestAt).key >= addDays(friday, -4)) return no;
+  if (londonDay(watchingSince).key > friday) return no;
+  if (lastEmailAt && londonDay(lastEmailAt).key >= addDays(friday, alertDays)) return no;
+  return { ...no, send: true };
 }
 
 /**
@@ -250,4 +277,60 @@ export function overdueDecision(input: {
  */
 export function fillCode(text: string, code: string | null): string {
   return text.replaceAll('{code}', code ?? '(code unavailable — ask the H&S team)');
+}
+
+// --- Rota -----------------------------------------------------------------
+//
+// The Rota tab says which group looks after which call points and how to reach
+// it. The daily job (09:00) steps through the call points, and on Thursday
+// reminds the group whose call point is due on Friday.
+
+/** One row of the Rota tab. `callPoints` is 'all' for "All" (or blank). */
+export interface RotaEntry {
+  name: string;
+  /** 'chat' posts to the Facilities Chat space instead of emailing anyone. */
+  channel: 'email' | 'chat';
+  /** Empty for 'chat'. */
+  email: string;
+  organisation: string;
+  callPoints: string[] | 'all';
+  active: boolean;
+}
+
+/** Every active row for this call point, each address (and the Chat space) once. */
+export function rotaFor(entries: RotaEntry[], callPointNo: string): RotaEntry[] {
+  const seen = new Set<string>();
+  return entries.filter((e) => {
+    const key = e.channel === 'chat' ? 'chat' : e.email;
+    if (!e.active || seen.has(key)) return false;
+    if (e.callPoints !== 'all' && !e.callPoints.includes(callPointNo)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Readable date only: "Fri 18 Dec". */
+export function londonShortDay(d: Date): string {
+  return d.toLocaleDateString('en-GB', { timeZone: LONDON, weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/**
+ * Whether today's run sends the rota reminder: on Thursday (London), for
+ * tomorrow's Friday test, and not if this week already has a test. Friday's run
+ * is the second chance if Thursday's could not send (`late`). `fridayKey` names
+ * the week: a Friday already reminded about is refused by `claimRotaReminder`,
+ * so on a normal Friday nothing more goes out.
+ */
+export function rotaReminderDecision(now: Date, lastTestAt: Date | null): {
+  send: boolean; reason: 'not-reminder-day' | 'tested-this-week' | 'due'; friday: Date; fridayKey: string; late: boolean;
+} {
+  const today = londonDay(now);
+  const fridayKey = fridayOfWeek(today.key);
+  const friday = dayDate(fridayKey);
+  const late = today.weekday === 'Fri';
+  if (today.weekday !== 'Thu' && !late) return { send: false, reason: 'not-reminder-day', friday, fridayKey, late };
+  if (lastTestAt && fridayOfWeek(londonDay(lastTestAt).key) === fridayKey) {
+    return { send: false, reason: 'tested-this-week', friday, fridayKey, late };
+  }
+  return { send: true, reason: 'due', friday, fridayKey, late };
 }

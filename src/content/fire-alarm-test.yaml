@@ -4,7 +4,8 @@ intro: >-
 testDay: Fridays
 videoUrl: https://youtube.com/shorts/X7yPj6UgQXw
 beforeYouStart: >-
-  The system is not monitored by an outside company, so there's no one to call
+  **Don't test while any of the rooms are in use.** Pick a time when the Lounge,
+  Studio and snooker room are all free. The system is not monitored by an outside company, so there's no one to call
   before testing. Tell anyone in the building that a test is about to happen,
   and let Pizza Logica know first if you're testing 16 or 21 (they're in their
   area).
@@ -31,18 +32,6 @@ callPoints:
   - no: '2'
     location: Main entrance
     area: DRA
-  - no: '12'
-    location: Pool side fire exit
-    area: DRA
-  - no: '15'
-    location: Road side fire exit
-    area: DRA
-  - no: '16'
-    location: Restaurant entrance
-    area: Pizza Logica
-  - no: '21'
-    location: Restaurant side door
-    area: Pizza Logica
   - no: '23'
     location: Top of stairs
     area: DRA
@@ -52,3 +41,15 @@ callPoints:
   - no: '29'
     location: Lounge fire exit
     area: DRA
+  - no: '12'
+    location: Pool side fire exit
+    area: Things Happen Here
+  - no: '15'
+    location: Road side fire exit
+    area: Things Happen Here
+  - no: '16'
+    location: Restaurant entrance
+    area: Pizza Logica
+  - no: '21'
+    location: Restaurant side door
+    area: Pizza Logica
