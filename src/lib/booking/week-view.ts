@@ -168,8 +168,8 @@ export function buildWeek(inputs: RoomWeekInput[], week: Pick<Week, 'start' | 'e
 
   const rooms = inputs.map(({ room, busy }) => {
     if (!busy) return { room, busy, sellable: null, everSellable: null };
-    // The bar shows the shape of the day whatever the time is now, so its gaps are
-    // worked out as if the whole week were still ahead and open for booking.
+    // For today and days gone, whose bars show the shape of the whole day: worked out
+    // as if the week were still ahead and open for booking.
     const timeless = { ...room, minNoticeHours: 0, maxAdvanceDays: 366 };
     return {
       room,
@@ -209,15 +209,21 @@ export function buildWeek(inputs: RoomWeekInput[], week: Pick<Week, 'start' | 'e
           ({ kind, left: at(i.start), width: at(i.end) - at(i.start) });
 
         const covers = (i: Interval): boolean => i.start <= open.start && i.end >= open.end;
-        const usedAllDay = used.some(covers);
+        const usedAllHours = used.some(covers);
+        // Midnight to midnight only: a booking that merely fills opening hours keeps
+        // its times, and so does anything else in use that day.
+        const usedAllDay = used.some((i) => i.start <= wholeDay.start && i.end >= wholeDay.end);
         const canBook = sellable.get(date) ?? [];
         const occupied = clip(busy, open);
-        const gaps = subtract(open, mergeIntervals([...occupied, ...(everSellable.get(date) ?? [])]));
+        // A day still to come is drawn as it can really be booked, so one past the
+        // booking horizon is not green. Today and before keep their whole shape.
+        const drawnFree = (date > today ? canBook : everSellable.get(date)) ?? [];
+        const gaps = subtract(open, mergeIntervals([...occupied, ...drawnFree]));
 
         let note = '';
         if (canBook.length === 0) {
           if (isPast) note = used.length ? '' : 'Was not in use';
-          else if (usedAllDay) note = '';
+          else if (usedAllHours) note = '';
           else if (date >= instantToLocalDate(addMinutes(now, room.maxAdvanceDays * 1440))) {
             note = 'Not open for booking yet';
           } else note = isToday ? 'No more time to book today' : 'No time left to book';

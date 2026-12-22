@@ -137,6 +137,13 @@ describe('a room on a day', () => {
     assert.deepEqual(day('2027-01-07', late).room.bar, []);
   });
 
+  test('filling opening hours is not "all day", and hides nothing else', () => {
+    const { room: r } = day('2027-01-06', [
+      block('2027-01-06', '00:00', '01:00'), block('2027-01-06', '08:00', '23:00'),
+    ]);
+    assert.deepEqual([r.inUse, r.bookable, r.note], [['midnight to 1am', '8am to 11pm'], [], '']);
+  });
+
   test('today only offers what is left, but still shows the whole day', () => {
     const now = at('2027-01-06', '15:30');
     const d = day('2027-01-06', [block('2027-01-06', '10:00', '11:00')], room(0), now);
@@ -156,6 +163,8 @@ describe('a room on a day', () => {
   test('beyond the booking horizon is not called free', () => {
     const { room: r } = day('2027-01-08', [], room(0, { maxAdvanceDays: 3 }), at('2027-01-04', '09:00'));
     assert.deepEqual([r.bookable, r.note], [[], 'Not open for booking yet']);
+    // Nor drawn as free: the whole bar is hatched.
+    assert.deepEqual(r.bar, [{ kind: 'gap', left: 0, width: 100 }]);
   });
 
   test('wall-clock times hold on both clock-change Sundays', () => {
