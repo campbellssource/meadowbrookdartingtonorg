@@ -26,6 +26,9 @@ name: PR preview
 #   - Each PR gets its own Square sandbox webhook subscription at its tag URL,
 #     created here on every deploy and deleted when the PR closes. Its signature
 #     key is a sandbox key, passed as a masked env var on that PR's revision.
+#     Square caps how many subscriptions the sandbox may have. A PR opened past
+#     the cap still gets its preview, without a webhook: test donations there are
+#     charged but not recorded, and the PR comment says so.
 #
 # Security, since the repo is public:
 #   - Uses `pull_request`, never `pull_request_target`, so PR code never runs
@@ -104,6 +107,15 @@ jobs:
             subscription: { name: "Meadowbrook preview ${{ env.TAG }}", notification_url: $u, api_version: "2025-01-23",
               event_types: ["payment.created","payment.updated","refund.created","refund.updated"] } }')")
           KEY=$(jq -r '.subscription.signature_key // empty' <<< "$RESP")
+          if [ -z "$KEY" ] && jq -e 'any(.errors[]?; .detail == "Limit reached for subscription")' <<< "$RESP" > /dev/null; then
+            # Other open PRs hold every slot. Only /donate needs this, so carry on.
+            # The empty key makes the webhook endpoint refuse everything, and
+            # replaces any key inherited from another PR's revision.
+            echo "::warning::Square's sandbox webhook limit is reached, so donations will not be recorded on this preview. Close a PR and re-run this job if you need them."
+            echo "url=$URL" >> "$GITHUB_OUTPUT"
+            echo "key=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -z "$KEY" ]; then
             echo "Could not create the sandbox webhook subscription:"; jq -c '.errors' <<< "$RESP"; exit 1
           fi
@@ -142,12 +154,17 @@ jobs:
           URL: ${{ steps.url.outputs.url }}
           SHA: ${{ github.event.pull_request.head.sha }}
           PR: ${{ github.event.pull_request.number }}
+          HAS_WEBHOOK: ${{ steps.hook.outputs.key != '' }}
         run: |
+          DONATIONS="Donations run in the Square sandbox (test card 4111 1111 1111 1111) and record to the preview database and the TEST copy of the Gift Aid sheet."
+          if [ "$HAS_WEBHOOK" != "true" ]; then
+            DONATIONS="**Donations are not recorded on this preview:** other open PRs are using all of Square's sandbox webhooks. To test /donate here, close one and re-run this job."
+          fi
           MARKER='<!-- pr-preview -->'
           BODY="$MARKER
           **Preview:** $URL
 
-          Built from \`${SHA:0:7}\`. Donations run in the Square sandbox (test card 4111 1111 1111 1111) and record to the preview database and the TEST copy of the Gift Aid sheet. Bookings, sign-ups and emails are switched off here."
+          Built from \`${SHA:0:7}\`. $DONATIONS Bookings, sign-ups and emails are switched off here."
           ID=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" --paginate \
             --jq ".[] | select(.body | startswith(\"$MARKER\")) | .id" | head -1)
           if [ -n "$ID" ]; then
