@@ -57,6 +57,9 @@ validate() { # name, value -> prints a complaint, or nothing
     BOOKING_ADMIN_OAUTH_CLIENT_SECRET)
       [[ "$value" =~ ^GOCSPX- ]] || echo "does not start with GOCSPX-, which Google client secrets do"
       ;;
+    FIRE_TEST_CHAT_WEBHOOK_URL)
+      [[ "$value" == https://chat.googleapis.com/v1/spaces/* ]] || echo "is not a Google Chat webhook URL"
+      ;;
   esac
   # Catches the general case: any value that is exactly itself twice.
   local half=$(( len / 2 ))
@@ -98,6 +101,8 @@ prompted BOOKING_ADMIN_OAUTH_CLIENT_SECRET \
   "OAuth client secret for /admin sign-in (see 15, step 3)"
 prompted DONATE_SQUARE_WEBHOOK_SIGNATURE_KEY \
   "Signature key of the /donate app's webhook subscription (see spec/gift-aid/01, setup step 4)"
+prompted FIRE_TEST_CHAT_WEBHOOK_URL \
+  "Facilities Google Chat webhook URL, as GOOGLE_CHAT_WEBHOOK_URL in ttlock-calendar-integration (see spec/fire-alarm-test/SETUP.md)"
 
 bold "Checking the Square token against Square"
 if exists BOOKING_SQUARE_ACCESS_TOKEN; then
@@ -131,7 +136,7 @@ bold "Grant the Cloud Run service account read access"
 SA="589136616970-compute@developer.gserviceaccount.com"
 for s in BOOKING_MAGIC_LINK_SECRET BOOKING_CRON_SECRET BOOKING_SQUARE_ACCESS_TOKEN \
          BOOKING_SQUARE_WEBHOOK_SIGNATURE_KEY BOOKING_ADMIN_OAUTH_CLIENT_SECRET BREVO_API_KEY \
-         DONATE_SQUARE_WEBHOOK_SIGNATURE_KEY; do
+         DONATE_SQUARE_WEBHOOK_SIGNATURE_KEY FIRE_TEST_CHAT_WEBHOOK_URL; do
   if exists "$s"; then
     gcloud secrets add-iam-policy-binding "$s" --project="$PROJECT" \
       --member="serviceAccount:$SA" --role="roles/secretmanager.secretAccessor" >/dev/null 2>&1 \

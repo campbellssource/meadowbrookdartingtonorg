@@ -61,11 +61,12 @@ blocked"), so plain ADC can't reach Sheets. Instead set
 place in its `Responses` protection (both set up on 2026-12-14; the share expires 2026-12-21, so
 re-share it when you next test locally).
 
-Facilities Chat posts use an incoming webhook: in the space, **Apps & integrations > Webhooks**. The
-URL contains its own key, so it goes in Secret Manager (project `meadowbrookdartington`) as
-`FIRE_TEST_CHAT_WEBHOOK_URL`, never in this repo, and then into `--update-secrets` in `deploy.yml`.
-Create the secret first: a deploy naming a missing one fails. Until then the DRA's reminder is
-emailed to facilities@, which posts to the same space.
+Facilities Chat posts use an incoming webhook, held in Secret Manager (project
+`meadowbrookdartington`) as `FIRE_TEST_CHAT_WEBHOOK_URL`. It is the booking system's alerts webhook
+(`GOOGLE_CHAT_WEBHOOK_URL` in `ttlock-calendar-integration`), stored on 2026-12-22, so posts appear
+under that webhook's name. The URL contains its own key: never put it in this repo. If it is ever
+replaced in Chat, add a new version here as well as there, then redeploy. Without it, or if a post
+fails, the DRA's reminder is emailed to facilities@, which posts to the same space.
 
 Daily job, 20:00 London: Thursday's run sends the rota reminder, Sunday's flags a missed Friday:
 
