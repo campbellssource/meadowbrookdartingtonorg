@@ -56,6 +56,10 @@ only, never in this repo.
    - The panel code, as plain text, next to the steps (from `Settings`, see below)
    - Video (see below)
    - Written steps (Keystatic-editable, below)
+   - **Rooms today**: whether the Lounge, Studio and snooker room are all free now, and if not when
+     they next are (a gap of 15 minutes or more), then each room's bookings for the rest of today.
+     Free/busy only, from the booking system's calendars: no names. A calendar that can't be read is
+     shown as unknown, never free. It doesn't cover Things Happen Here or Pizza Logica events.
    - **Next call point due** (the one with the oldest last-tested date, from the sheet)
    - **Last 5 tests**: date/time, call point, outcome, organisation. Tester names shown only to
      Workspace users; external testers see the organisation, not who. This is the only view of

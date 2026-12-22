@@ -794,3 +794,67 @@ describe('the rota', () => {
     assert.ok(!/area: let them know/.test(e.text), 'no area note for a DRA call point');
   });
 });
+
+import { londonDayWindow, roomsToday } from '../src/lib/fire-test/rooms.ts';
+
+describe('rooms today', () => {
+  const at = (t: string, day = '2026-12-18') => new Date(`${day}T${t}:00Z`);
+  const b = (from: string, to: string) => ({ start: at(from), end: at(to) });
+  const three = (lounge: ReturnType<typeof b>[] | null, studio: ReturnType<typeof b>[] = [], snooker: ReturnType<typeof b>[] = []) =>
+    [{ name: 'Lounge', busy: lounge }, { name: 'Studio', busy: studio }, { name: 'Snooker Room', busy: snooker }];
+
+  test('nothing left today: free, and finished bookings are not shown', () => {
+    const r = roomsToday(three([b('08:00', '09:00')]), at('10:00'));
+    assert.equal(r.status, 'free');
+    assert.equal(r.headline, 'All the rooms are free for the rest of today.');
+    assert.equal(r.rooms[0].text, 'Free for the rest of today');
+    assert.equal(r.checkedAt, '10:00');
+  });
+
+  test('free now, until the first booking in any room', () => {
+    const r = roomsToday(three([b('15:00', '16:00')], [b('12:00', '13:00')]), at('10:00'));
+    assert.equal(r.headline, 'All the rooms are free until 12:00.');
+    assert.equal(r.rooms[1].text, 'In use 12:00 to 13:00');
+  });
+
+  test('in use: says which, and the next time every room is free at once', () => {
+    const r = roomsToday(three([b('09:00', '11:00'), b('14:00', '15:00')], [b('10:30', '12:00')]), at('10:45'));
+    assert.equal(r.status, 'wait');
+    assert.equal(r.headline, 'Not yet. The Lounge and Studio are in use. All the rooms are free from 12:00 to 14:00.');
+    assert.equal(r.rooms[0].text, 'In use until 11:00, then 14:00 to 15:00');
+  });
+
+  test('a gap too short to test in is not offered', () => {
+    const r = roomsToday(three([b('09:00', '11:00'), b('11:10', '12:00')]), at('10:00'));
+    assert.match(r.headline, /free from 12:00\.$/);
+    const soon = roomsToday(three([b('10:10', '12:00')]), at('10:00'));
+    assert.equal(soon.headline, 'Not yet. A booking starts at 10:10. All the rooms are free from 12:00.');
+  });
+
+  test('a booking ending exactly now is over; one starting now is in use', () => {
+    assert.equal(roomsToday(three([b('09:00', '10:00')]), at('10:00')).status, 'free');
+    assert.equal(roomsToday(three([b('10:00', '11:00')]), at('10:00')).status, 'wait');
+  });
+
+  test('booked all day, or past midnight: test another day', () => {
+    const r = roomsToday(three([{ start: at('00:00'), end: at('02:00', '2026-12-19') }]), at('10:00'));
+    assert.equal(r.status, 'none');
+    assert.match(r.headline, /The Lounge is in use\. There's no gap left today/);
+    assert.equal(r.rooms[0].text, 'In use until the end of the day');
+  });
+
+  test('a calendar that cannot be read is never called free', () => {
+    const r = roomsToday(three(null), at('10:00'));
+    assert.equal(r.status, 'unknown');
+    assert.match(r.headline, /can't see the bookings for the Lounge/);
+    assert.equal(r.rooms[0].text, "Can't check right now");
+    assert.equal(roomsToday([], at('10:00')).status, 'unknown');
+  });
+
+  test('times are London, and the day is 23 or 25 hours when the clocks change', () => {
+    const june = roomsToday([{ name: 'Lounge', busy: [{ start: at('11:00', '2026-06-18'), end: at('12:00', '2026-06-18') }] }], at('10:00', '2026-06-18'));
+    assert.equal(june.headline, 'All the rooms are free until 12:00.');
+    const hours = (d: string) => { const w = londonDayWindow(at('12:00', d)); return (w.end.getTime() - w.start.getTime()) / 3_600_000; };
+    assert.deepEqual([hours('2026-03-29'), hours('2026-06-18'), hours('2026-10-25')], [23, 24, 25]);
+  });
+});
