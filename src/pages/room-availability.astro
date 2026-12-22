@@ -1,0 +1,244 @@
+---
+// "Room availability" -- a week of when each hire room is free or in use, for
+// anyone. Read-only, and server-rendered so it works without JavaScript and every
+// week has a link that can be shared.
+//
+// Free/busy only: `fetchBusy` returns times and nothing else, so no name, title or
+// phone number ever reaches this page. That is why it exists instead of a public or
+// embedded Google Calendar, where one sharing setting would expose all of them.
+import Layout from '../layouts/Layout.astro';
+import { getBookableRooms } from '../lib/booking/config-reader.ts';
+import { fetchBusy } from '../lib/booking/calendar.ts';
+import { cached, rateLimitLocal, AVAILABILITY_TTL_MS } from '../lib/booking/cache.ts';
+import { instantToLocalTime } from '../lib/booking/time.ts';
+import { buildWeek, clock, resolveWeek, weekWindow } from '../lib/booking/week-view.ts';
+import type { DayView } from '../lib/booking/week-view.ts';
+
+export const prerender = false;
+
+const now = new Date();
+const rooms = await getBookableRooms();
+const week = resolveWeek(
+  Astro.url.searchParams.get('week'), now, Math.max(0, ...rooms.map((r) => r.maxAdvanceDays)),
+);
+
+// Protects Google Calendar quota, as on /api/booking/availability. Its own key, so
+// browsing here never uses up someone's allowance on the booking form. Lower than
+// the 200 there because one view here is a read per room.
+const limited = !rateLimitLocal(`week:${Astro.clientAddress ?? 'unknown'}`, 100, 60);
+
+let days: DayView[] = [];
+if (!limited) {
+  const { start, end } = weekWindow(week);
+  const inputs = await Promise.all(rooms.map(async (room) => {
+    try {
+      // `busy|<slug>|` is the prefix invalidateRoom() clears when a booking is made.
+      const busy = await cached(
+        `busy|${room.slug}|week|${week.start}`, AVAILABILITY_TTL_MS,
+        () => fetchBusy(room.calendarId, start, end),
+      );
+      return { room, busy };
+    } catch (err) {
+      console.error('room-availability: calendar read failed', {
+        room: room.slug, message: err instanceof Error ? err.message : String(err),
+      });
+      // Unknown, never an empty list: that would show the room as free.
+      return { room, busy: null };
+    }
+  }));
+  days = buildWeek(inputs, week, now);
+}
+
+const gone = days.filter((d) => d.isPast);
+const toCome = days.filter((d) => !d.isPast);
+const anyUnknown = days.some((d) => d.rooms.some((r) => r.status === 'unknown'));
+
+if (limited) Astro.response.status = 429;
+Astro.response.headers.set('Cache-Control',
+  limited || anyUnknown ? 'no-store' : 'public, max-age=30, s-maxage=30');
+
+const buffered = rooms.filter((r) => r.bufferMins > 0);
+const names = (list: string[]) =>
+  (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`);
+const opening = rooms[0]?.openingHours[0];
+const keyText = [
+  opening && `Bars run from ${clock(opening.from)} to ${clock(opening.to)}.`,
+  buffered.length > 0 && `The ${names(buffered.map((r) => r.shortName))} ${buffered.length === 1 ? 'needs' : 'need'} `
+    + `${buffered[0].bufferMins} minutes either side of a booking for setting up and clearing away, so that time can't be booked.`,
+  "Gaps too short for the minimum hire can't be booked either.",
+].filter(Boolean).join(' ');
+const weekHref = (start: string) => `/room-availability?week=${start}#week`;
+const groups = [
+  ...(gone.length ? [{ past: true, days: gone }] : []),
+  ...(toCome.length ? [{ past: false, days: toCome }] : []),
+];
+---
+
+<Layout
+  title="Room availability"
+  description="See when the Studio, Lounge and Snooker Room at Meadowbrook, Dartington are free or in use, week by week."
+>
+  <section class="mw-zone-hero ra-hero">
+    <div class="mw-wrap">
+      <span class="mw-eyebrow">Room hire</span>
+      <h1>Room availability.</h1>
+      <p>When each room is free or in use. To hire one, pick it here and choose your time.</p>
+      <ul class="ra-rooms">
+        {rooms.map((r) => (
+          <li><a href={`/book/${r.slug}`} class="mw-btn mw-btn-secondary">Book the {r.shortName}</a></li>
+        ))}
+      </ul>
+    </div>
+  </section>
+
+  <section class="mw-sect ra-sect" id="week">
+    <div class="mw-wrap">
+      <div class="ra-head">
+        <h2>
+          {week.isThisWeek && <span class="ra-this">This week</span>}
+          {week.label}
+        </h2>
+        <nav class="ra-nav" aria-label="Choose a week">
+          {week.prev && <a href={weekHref(week.prev)} class="mw-btn mw-btn-sm ra-step" rel="nofollow"><span aria-hidden="true">←</span> Previous week</a>}
+          {week.next && <a href={weekHref(week.next)} class="mw-btn mw-btn-sm ra-step" rel="nofollow">Next week <span aria-hidden="true">→</span></a>}
+          {!week.isThisWeek && <a href="/room-availability#week" class="mw-btn mw-btn-sm ra-step ra-back">This week</a>}
+        </nav>
+      </div>
+
+      {limited && (
+        <p class="ra-notice" role="alert">
+          You have looked at a lot of weeks in a short time, so we have paused this page
+          for you. Please try again in an hour, or email
+          <a href="mailto:bookings@meadowbrookdartington.org">bookings@meadowbrookdartington.org</a>.
+        </p>
+      )}
+
+      {anyUnknown && (
+        <p class="ra-notice" role="alert">
+          We can't read every room's calendar right now. Where it says so, the room may or
+          may not be free. Please try again in a few minutes.
+        </p>
+      )}
+
+      {!limited && (
+        <div class="ra-key">
+          <ul>
+            <li><span class="ra-swatch free" aria-hidden="true"></span>Free to book</li>
+            <li><span class="ra-swatch busy" aria-hidden="true"></span>In use</li>
+            <li><span class="ra-swatch gap" aria-hidden="true"></span>Empty, but can't be booked</li>
+          </ul>
+          <p>
+            {keyText}
+          </p>
+        </div>
+      )}
+
+      {groups.map((group) => {
+        const list = (
+          <ol class="ra-days">
+            {group.days.map((day) => (
+              <li class:list={['ra-day', { today: day.isToday, past: day.isPast }]} aria-current={day.isToday ? 'date' : undefined}>
+                <h3>{day.label}{day.isToday && ' '}{day.isToday && <span class="ra-today">Today</span>}</h3>
+                <ul class="ra-cells">
+                  {day.rooms.map((r) => (
+                    <li class="ra-cell">
+                      <h4>{r.name}</h4>
+                      <div class:list={['ra-bar', r.status]} aria-hidden="true">
+                        {r.bar.map((s) => <span class={s.kind} style={`left:${s.left}%;width:${s.width}%`}></span>)}
+                        {r.nowAt !== null && r.status === 'known' && <span class="now" style={`left:${r.nowAt}%`}></span>}
+                      </div>
+                      {r.inUse.length > 0 && <p><strong>In use</strong> {r.inUse.map((t, i) => <>{i > 0 && ', '}<span class="ra-time">{t}</span></>)}</p>}
+                      {r.bookable.length > 0 && <p><strong>Free to book</strong> {r.bookable.map((t, i) => <>{i > 0 && ', '}<span class="ra-time">{t}</span></>)}</p>}
+                      {r.note && <p>{r.note}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ol>
+        );
+        return group.past
+          ? <details class="ra-gone"><summary>Earlier this week</summary>{list}</details>
+          : list;
+      })}
+
+      {!limited && (
+        <p class="ra-foot">
+          Checked at {clock(instantToLocalTime(now))}. All times are UK time. Reload the page for the latest.
+          Need a hand? <a href="/book">Compare the rooms</a> or email
+          <a href="mailto:bookings@meadowbrookdartington.org">bookings@meadowbrookdartington.org</a>.
+        </p>
+      )}
+    </div>
+  </section>
+</Layout>
+
+<style>
+  .ra-hero { padding-bottom: var(--space-6); }
+  .ra-hero h1 { font-size: clamp(2.6rem, 8vw, 5.5rem); }
+  .ra-rooms { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-3); }
+
+  /* The site header is sticky, so #week has to stop short of it. */
+  section.ra-sect { padding-top: var(--space-5); scroll-margin-top: 76px; }
+  .ra-sect a:focus-visible, .ra-hero a:focus-visible, .ra-gone summary:focus-visible {
+    outline: 3px solid var(--ink); outline-offset: 2px;
+  }
+
+  .ra-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-5); }
+  .ra-head h2 { font-family: var(--font-body); font-size: clamp(1.5rem, 3vw, 2.1rem); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; margin: 0; }
+  .ra-this { display: block; font-size: 14px; letter-spacing: 0; font-weight: 600; color: var(--fg-soft); margin-bottom: 4px; }
+  .ra-nav { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .ra-step { background: var(--paper-deep); color: var(--fg); min-height: 44px; }
+  /* Back to this week, once you have paged away from it. */
+  .ra-back { background: transparent; box-shadow: inset 0 0 0 1.5px var(--sand); }
+  .ra-step:hover { background: var(--sand); }
+
+  .ra-notice { background: var(--bg-elevated); border-left: 6px solid var(--ember); border-radius: var(--r-md); padding: var(--space-4); margin: 0 0 var(--space-5); }
+
+  .ra-key { font-size: 14px; color: var(--fg-soft); margin-bottom: var(--space-5); }
+  .ra-key ul { list-style: none; margin: 0 0 var(--space-2); padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); color: var(--fg); font-weight: 600; }
+  .ra-key li { display: flex; align-items: center; gap: 8px; }
+  .ra-key p { margin: 0; max-width: 75ch; }
+  .ra-swatch { width: 26px; height: 14px; border-radius: var(--r-sm); flex: none; }
+
+  /* Told apart by lightness and pattern as well as hue. */
+  .ra-swatch.free, .ra-bar.known { background: #CFE3B4; }
+  .ra-swatch.busy, .ra-bar .busy { background: #5B4E42; }
+  .ra-swatch.gap, .ra-bar .gap {
+    background: repeating-linear-gradient(135deg, #B9A58C 0 3px, #FFFBF2 3px 7px);
+  }
+
+  .ra-days { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+  .ra-day {
+    background: var(--bg-elevated); border-radius: var(--r-lg); padding: var(--space-4) var(--space-5);
+    display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--space-5);
+    border-left: 6px solid transparent;
+  }
+  .ra-day.today { border-left-color: var(--green-dark); }
+  .ra-day h3 { font-family: var(--font-body); font-size: 16px; font-weight: 700; line-height: 1.3; letter-spacing: 0; margin: 0; }
+  .ra-today { display: table; margin-top: 6px; font-size: 12px; font-weight: 700; background: var(--green-dark); color: #fff; border-radius: var(--r-pill); padding: 3px 10px; }
+
+  .ra-cells { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--space-4) var(--space-5); }
+  .ra-cell { min-width: 0; font-size: 14px; line-height: 1.45; }
+  .ra-cell h4 { font-family: var(--font-body); font-size: 14px; font-weight: 700; letter-spacing: 0; margin: 0 0 6px; }
+  .ra-cell p { margin: 0; color: var(--fg-soft); }
+  .ra-cell strong { font-weight: 600; color: var(--fg); }
+  .ra-time { white-space: nowrap; }
+
+  .ra-bar { position: relative; height: 16px; border-radius: var(--r-sm); overflow: hidden; margin-bottom: 8px; }
+  .ra-bar span { position: absolute; top: 0; bottom: 0; }
+  .ra-bar.unknown { border: 1.5px dashed var(--ember); }
+  .ra-bar .now { width: 3px; margin-left: -1px; background: var(--ember); box-shadow: 0 0 0 1px #fff; }
+
+  .ra-gone { margin-bottom: var(--space-4); }
+  .ra-gone summary { cursor: pointer; font-size: 15px; font-weight: 600; padding: 10px 0; }
+  .ra-foot { margin: var(--space-5) 0 0; font-size: 14px; color: var(--fg-soft); }
+
+  @media (max-width: 760px) {
+    section.ra-sect { scroll-margin-top: 90px; }
+    .ra-day { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4); }
+    .ra-day h3 { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: 17px; }
+    .ra-today { margin: 0; }
+    .ra-foot { overflow-wrap: anywhere; }
+  }
+</style>
