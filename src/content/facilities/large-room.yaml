@@ -37,6 +37,9 @@ facilityType:
       maxAdvanceDays: 180
       capacityNote: >-
         First floor, stair access only (not step-free). No sound system - please bring your own speaker. Parking on site is Dartington Hall Trust paid parking and is not included.
+      gettingIn: |-
+        The Studio is upstairs, on the left-hand side at the top of the stairs.
+        You may need your code at two doors: the main entrance (normally open when the bar is open) and the door at the top of the stairs.
       intakeQuestions:
         - key: use
           label: How do you intend to use the room?

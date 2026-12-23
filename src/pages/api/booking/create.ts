@@ -250,7 +250,7 @@ export const POST: APIRoute = async ({ request, url, clientAddress }) => {
     const summary = {
       reference: bookingRef, roomName: room.shortName, start, end, durationMins,
       pricePence, customerName: name, customerEmail: email, manageUrl,
-      capacityNote: room.capacityNote,
+      capacityNote: room.capacityNote, gettingIn: room.gettingIn, beforeYouGo: room.beforeYouGo,
       ...(notes ? { notes } : {}),
       doorCode: doorCodeOf(booking),
       nonRefundable: !refundableAtBooking(start, now),

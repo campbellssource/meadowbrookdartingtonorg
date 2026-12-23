@@ -59,7 +59,7 @@ export const POST: APIRoute = async ({ request, cookies, url }) => {
     durationMins: booking.durationMins, pricePence: booking.pricePence,
     customerName: booking.customer.name, customerEmail: booking.customer.email,
     manageUrl: new URL(`/bookings/${ref}`, canonicalOrigin(url.origin)).toString(),
-    capacityNote: room?.capacityNote,
+    capacityNote: room?.capacityNote, gettingIn: room?.gettingIn, beforeYouGo: room?.beforeYouGo,
     doorCode: doorCodeOf(booking),
   };
 

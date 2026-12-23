@@ -244,6 +244,8 @@ export const POST: APIRoute = async ({ request, url }) => {
       customerEmail: booking.customer.email,
       manageUrl: new URL(`/bookings/${ref}`, canonicalOrigin(url.origin)).toString(),
       ...(booking.customer.notes ? { notes: booking.customer.notes } : {}),
+      capacityNote: room.capacityNote, gettingIn: room.gettingIn, beforeYouGo: room.beforeYouGo,
+      doorCode,
     };
     try {
       await send(amendmentEmail(summary, decision));

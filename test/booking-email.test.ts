@@ -1,6 +1,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { confirmationEmail, ownerNotificationEmail, alertEmail, icsFor, send } from '../src/lib/booking/email.ts';
+import { confirmationEmail, amendmentEmail, reminderEmail, ownerNotificationEmail, alertEmail, icsFor, send } from '../src/lib/booking/email.ts';
+import { arrivalInfo } from '../src/lib/booking/arrival.ts';
 import { londonToInstant, addMinutes } from '../src/lib/booking/time.ts';
 
 const start = londonToInstant('2026-10-14', '19:00');
@@ -220,14 +221,32 @@ describe('door code and the leaving-the-room note', () => {
     assert.ok(!e.html.includes('Door code'));
   });
 
-  test('the housekeeping note is at the foot of the confirmation', () => {
-    const e = confirmationEmail(b);
-    for (const phrase of ['close the windows', 'lights and heating off', 'tidy for the next person']) {
-      assert.ok(e.text.includes(phrase), `text missing "${phrase}"`);
-      assert.ok(e.html.includes(phrase), `html missing "${phrase}"`);
-    }
-    // Last thing in the text body, after the policy line.
-    assert.ok(e.text.indexOf('close the windows') > e.text.indexOf('refund'));
+  // The lock ignores a code entered without #, and nothing on the keypad says so.
+  const room = {
+    gettingIn: ['Turn right at the top of the stairs.', 'You need the code at three doors.'],
+    beforeYouGo: ['Cover the snooker table.'],
+    doorCode: { code: '48213', source: 'generated' as const },
+  };
+  const booked = { ...b, ...room };
+  const emails = {
+    confirmation: confirmationEmail(booked),
+    amendment: amendmentEmail(booked, { chargePence: 0, refundPence: 0 }),
+    reminder: reminderEmail({ ...booked, to: b.customerEmail }),
+  };
+  for (const [name, e] of Object.entries(emails)) {
+    test(`the ${name} says to press #, how to get in, and what to do on leaving`, () => {
+      assert.ok(e.text.includes('48213 then press #'));
+      const info = arrivalInfo(booked);
+      for (const line of [...info.directions, ...info.keypad, ...info.leaving, info.goodToKnow!]) {
+        assert.ok(e.text.includes(line), `text missing "${line}"`);
+        assert.ok(e.html.includes(line), `html missing "${line}"`);
+      }
+    });
+  }
+
+  test('every room is asked about lights, heaters, windows and doors', () => {
+    const all = arrivalInfo({}).leaving.join(' ');
+    for (const word of ['lights', 'heaters', 'windows', 'doors']) assert.ok(all.includes(word), word);
   });
 });
 

@@ -6,55 +6,10 @@ import type { Booking } from './store.ts';
 import { getRoomConfig } from './config-reader.ts';
 import { issue } from './token.ts';
 import { recordToken } from './store.ts';
-import { send, HOUSEKEEPING, type Email } from './email.ts';
-import { formatPence } from './pricing.ts';
-import { instantToLocalTime } from './time.ts';
+import { send, reminderEmail } from './email.ts';
 import { doorCodeOf } from './door-code.ts';
-import type { AllocatedDoorCode } from './door-code.ts';
 
 export interface ReminderReport { sent: number; skipped: number; failed: number }
-
-// The phone-number explanation only when the code really is the phone number.
-const doorCodeSentence = (d: AllocatedDoorCode): string =>
-  d.source === 'phone'
-    ? `Your door code is ${d.code} — the last four digits of your mobile number.`
-    : `Your door code is ${d.code}.`;
-const doorCodeSentenceHtml = (d: AllocatedDoorCode): string =>
-  `Your door code is <strong style="font-family:ui-monospace,monospace;">${d.code}</strong>`
-  + (d.source === 'phone' ? ' — the last four digits of your mobile number.' : '.');
-
-export function reminderEmail(args: {
-  to: string; roomName: string; start: Date; end: Date; pricePence: number;
-  reference: string; manageUrl: string; capacityNote?: string; doorCode?: AllocatedDoorCode | null;
-}): Email {
-  const when = `${instantToLocalTime(args.start)}–${instantToLocalTime(args.end)}`;
-  const text = [
-    `Tomorrow: ${args.roomName}, ${when}.`, '',
-    args.doorCode ? doorCodeSentence(args.doorCode) : '',
-    args.capacityNote ?? '', '',
-    `Reference: ${args.reference}`,
-    `Paid: ${formatPence(args.pricePence)}`, '',
-    'Need to change or cancel?', args.manageUrl,
-    'You can cancel for a full refund up to 1 hour before the start.', '',
-    HOUSEKEEPING,
-  ].filter(Boolean).join('\n');
-
-  return {
-    to: args.to,
-    subject: `Tomorrow: ${args.roomName}, ${when}`,
-    text,
-    html: `<!doctype html><html><body style="margin:0;padding:24px;background:#FBF0DF;font-family:system-ui,sans-serif;color:#28201A;">
-<div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:28px;">
-<h1 style="margin:0 0 16px;font-size:22px;">Tomorrow: ${args.roomName}</h1>
-<p style="font-size:17px;font-weight:600;margin:0 0 14px;">${when}</p>
-${args.doorCode ? `<p style="margin:0 0 14px;">${doorCodeSentenceHtml(args.doorCode)}</p>` : ''}
-${args.capacityNote ? `<p style="font-size:14px;color:#5B4E42;margin:0 0 14px;">${args.capacityNote}</p>` : ''}
-<p style="margin:20px 0 0;"><a href="${args.manageUrl}" style="display:inline-block;background:#74A953;color:#fff;text-decoration:none;padding:12px 20px;border-radius:999px;font-weight:600;">Change or cancel</a></p>
-<p style="font-size:13px;color:#8B7C6E;margin:18px 0 0;">Reference ${args.reference} · paid ${formatPence(args.pricePence)}</p>
-<p style="margin:16px 0 0;padding-top:14px;border-top:1px solid #F4E4CB;font-size:13px;color:#8B7C6E;line-height:1.55;">${HOUSEKEEPING}</p>
-</div></body></html>`,
-  };
-}
 
 /**
  * Sends reminders for bookings starting in the next 24 to 48 hours.
@@ -96,6 +51,8 @@ export async function sendReminders(origin: string, now = new Date()): Promise<R
         pricePence: b.pricePence, reference: doc.id,
         manageUrl: `${origin}/bookings/${doc.id}?t=${token}`,
         capacityNote: room?.capacityNote,
+        gettingIn: room?.gettingIn,
+        beforeYouGo: room?.beforeYouGo,
         doorCode: doorCodeOf(b),
       }));
       await doc.ref.update({ reminderSentAt: Timestamp.now() });

@@ -58,8 +58,14 @@ The most important email in the system. It is the receipt, the reminder, and the
 into the booking.
 
 Must contain: room, date, day of week spelled out, start and end time, duration, price paid,
-booking reference, the **manage link**, the cancellation policy in one sentence, arrival
-instructions (`capacityNote`), the DRA's address and contact details.
+booking reference, the **manage link**, the cancellation policy in one sentence, the on-the-day
+block below, the DRA's address and contact details.
+
+**The on-the-day block** (`src/lib/booking/arrival.ts`) is shared by the confirmation, amendment
+and reminder emails and the booking web page, so all four say the same thing: the door code
+*followed by #*, how to find the room and which doors need the code (`gettingIn`, per room in
+Keystatic), how to use the keypad, who to call, what to do before leaving (the same list for
+every room, plus `beforeYouGo` per room) and `capacityNote`.
 
 Attach an `.ics` so it lands in the booker's own calendar. Set `METHOD:REQUEST`, `UID` to the
 booking reference, and a sensible `SEQUENCE` so amendments update the same entry rather than
