@@ -1,0 +1,56 @@
+---
+// The on-the-day block of the booking page. Same content as the emails, from
+// `arrivalInfo`; only the markup differs.
+import { HELP_PHONE, type ArrivalInfo } from '../lib/booking/arrival.ts';
+
+interface Props { info: ArrivalInfo }
+const { info } = Astro.props;
+---
+
+<section class="ba-card">
+  <h2>Getting in</h2>
+  {info.code && (
+    <>
+      <p class="ba-code"><span class="ba-digits">{info.code}</span> then press <span class="ba-hash">#</span></p>
+      <p class="ba-small">{info.codeNote}</p>
+    </>
+  )}
+  {info.directions.length > 0 && <ul>{info.directions.map((s) => <li>{s}</li>)}</ul>}
+  {info.keypad.length > 0 && (
+    <>
+      <h3>Using the keypad</h3>
+      <ol>{info.keypad.map((s) => <li>{s}</li>)}</ol>
+    </>
+  )}
+  <p>Any issues, please call Michael on <a href={`tel:${HELP_PHONE.tel}`}>{HELP_PHONE.display}</a>.</p>
+</section>
+
+<section class="ba-card">
+  <h2>Before you leave</h2>
+  <ul>{info.leaving.map((s) => <li>{s}</li>)}</ul>
+</section>
+
+{info.goodToKnow && (
+  <section class="ba-card">
+    <h2>Good to know</h2>
+    <p>{info.goodToKnow}</p>
+  </section>
+)}
+
+<style>
+  .ba-card { margin-top: 18px; background: var(--bone); border-radius: var(--r-lg); padding: 24px;
+    font-size: 15px; line-height: 1.6; }
+  .ba-card h2 { font-size: 18px; margin: 0 0 12px; }
+  .ba-card h3 { font-size: 15px; font-weight: 700; margin: 16px 0 6px; }
+  .ba-card p { margin: 0; }
+  .ba-card p + p { margin-top: 8px; }
+  .ba-card ul, .ba-card ol { margin: 12px 0; padding-left: 22px; }
+  .ba-card h2 + ul, .ba-card h3 + ol { margin-top: 0; }
+  .ba-card ul:last-child { margin-bottom: 0; }
+  .ba-card li { margin: 4px 0; }
+  .ba-code { font-size: 18px; font-weight: 600; }
+  .ba-digits, .ba-hash { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 28px; font-weight: 700; }
+  .ba-digits { letter-spacing: 0.08em; }
+  .ba-hash { display: inline-block; padding: 0 12px; border-radius: 8px; background: var(--ink); color: var(--bone); }
+  .ba-small { font-size: 14px; color: var(--fg-soft); }
+</style>

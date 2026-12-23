@@ -27,5 +27,9 @@ facilityType:
       maxAdvanceDays: 180
       capacityNote: >-
         Cues and equipment are provided. The bar downstairs keeps its own hours and is not part of your booking.
+      gettingIn: |-
+        The Snooker Room is upstairs. At the top of the stairs turn right. It is at the end of the hall.
+        You may need your code at three doors: the main entrance (if the bar is not open), the door at the top of the stairs, and the Snooker Room door itself.
+      beforeYouGo: Cover the snooker table.
       intakeQuestions: []
       active: true

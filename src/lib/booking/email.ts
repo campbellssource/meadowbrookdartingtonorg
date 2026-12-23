@@ -11,9 +11,11 @@
 // mattering more.
 
 import { formatPence } from './pricing.ts';
-import type { AllocatedDoorCode } from './door-code.ts';
+import { arrivalInfo, HELP_LINE, HELP_PHONE, type ArrivalInput } from './arrival.ts';
 import { env } from './env.ts';
 import { instantToLocalTime, toLondonISO } from './time.ts';
+
+export { HELP_LINE, HELP_PHONE };
 
 export const SENDER = { name: 'Meadowbrook Dartington', email: 'bookings@meadowbrookdartington.org' };
 export const OWNER_EMAIL = 'bookings@meadowbrookdartington.org';
@@ -115,7 +117,7 @@ const shortDate = (d: Date): string => d.toLocaleDateString('en-GB', {
   timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short',
 });
 
-export interface BookingSummary {
+export interface BookingSummary extends ArrivalInput {
   reference: string;
   roomName: string;
   start: Date;
@@ -125,21 +127,15 @@ export interface BookingSummary {
   customerName: string;
   customerEmail: string;
   manageUrl: string;
-  capacityNote?: string;
   /** The booker's answers to the room's intake questions. Shown to the DRA only. */
   notes?: string;
-  /**
-   * The allocated door code and where it came from. `source` decides whether an
-   * email may say "the last four digits of your mobile number": only when it is.
-   */
-  doorCode?: AllocatedDoorCode | null;
   /** True when cancelling now would refund nothing -- booked inside the window. */
   nonRefundable?: boolean;
 }
 
 const durationWords = (mins: number): string => {
   const h = Math.floor(mins / 60); const m = mins % 60;
-  return h && m ? `${h} hours ${m} minutes` : h ? `${h} hour${h > 1 ? 's' : ''}` : `${m} minutes`;
+  return h && m ? `${h} hour${h > 1 ? 's' : ''} ${m} minutes` : h ? `${h} hour${h > 1 ? 's' : ''}` : `${m} minutes`;
 };
 
 /**
@@ -154,28 +150,41 @@ const esc = (s: string): string => s
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-/**
- * What to tell a booker about their code. The phone-number explanation is only
- * offered when the code really is their number -- a generated code described
- * that way would send someone to the door with the wrong four digits.
- */
-export function doorCodeNote(d: AllocatedDoorCode): string {
-  return d.source === 'phone'
-    ? 'Your door code is the last four digits of your mobile number. It works for the length of your booking.'
-    : 'Your door code works for the length of your booking.';
+const HEADING = 'margin:26px 0 8px;font-size:17px;line-height:1.3;';
+const list = (tag: 'ul' | 'ol', items: readonly string[]): string =>
+  `<${tag} style="margin:8px 0 0;padding-left:22px;font-size:15px;line-height:1.55;">${
+    items.map((i) => `<li style="margin:4px 0;">${esc(i)}</li>`).join('')}</${tag}>`;
+
+/** The on-the-day block, as plain text. Content comes from `arrivalInfo`. */
+export function arrivalText(input: ArrivalInput): string {
+  const a = arrivalInfo(input);
+  return [
+    'GETTING IN',
+    ...(a.code ? [`Door code: ${a.code} then press #`, a.codeNote!] : []),
+    ...a.directions.map((d) => `- ${d}`),
+    ...(a.keypad.length ? ['', 'Using the keypad:', ...a.keypad.map((k, i) => `${i + 1}. ${k}`)] : []),
+    '', HELP_LINE, '',
+    'BEFORE YOU LEAVE',
+    ...a.leaving.map((l) => `- ${l}`),
+    ...(a.goodToKnow ? ['', 'GOOD TO KNOW', a.goodToKnow] : []),
+  ].join('\n');
 }
 
-/**
- * The leaving-the-room note. Small, at the foot of the email, and worded as a
- * request rather than a rule -- it is the same ask as clause 5 of the hire terms
- * and it is what keeps the hire charges where they are.
- */
-export const HOUSEKEEPING = 'Before you go: please close the windows, turn the lights and '
-  + 'heating off, and leave the room tidy for the next person.';
-
-/** Who a hirer rings if something is wrong on the day (a door code that fails, say). */
-export const HELP_PHONE = { display: '07725 972868', tel: '+447725972868' };
-export const HELP_LINE = `Any issues, please call Michael on ${HELP_PHONE.display}.`;
+/** The same block as HTML. */
+export function arrivalHtml(input: ArrivalInput): string {
+  const a = arrivalInfo(input);
+  const mono = 'font-family:ui-monospace,Menlo,monospace;font-size:26px;font-weight:700;';
+  return `
+    <h2 style="${HEADING}">Getting in</h2>
+    ${a.code ? `<p style="margin:0;padding:14px 16px;background:#FBF0DF;border-radius:10px;font-size:17px;font-weight:600;">Door code: <span style="${mono}letter-spacing:0.08em;">${esc(a.code)}</span> then press <span style="${mono}">#</span></p>
+    <p style="margin:8px 0 0;font-size:14px;color:#5B4E42;">${esc(a.codeNote!)}</p>` : ''}
+    ${a.directions.length ? list('ul', a.directions) : ''}
+    ${a.keypad.length ? `<p style="margin:14px 0 0;font-size:15px;font-weight:600;">Using the keypad</p>${list('ol', a.keypad)}` : ''}
+    <p style="margin:14px 0 0;font-size:15px;">Any issues, please call Michael on <a href="tel:${HELP_PHONE.tel}" style="color:#4D7A33;font-weight:600;">${HELP_PHONE.display}</a>.</p>
+    <h2 style="${HEADING}">Before you leave</h2>
+    ${list('ul', a.leaving)}
+    ${a.goodToKnow ? `<h2 style="${HEADING}">Good to know</h2><p style="margin:0;font-size:15px;line-height:1.55;">${esc(a.goodToKnow)}</p>` : ''}`;
+}
 
 const wrap = (title: string, bodyHtml: string): string => `<!doctype html>
 <html><body style="margin:0;padding:24px;background:#FBF0DF;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#28201A;">
@@ -201,13 +210,10 @@ export function confirmationEmail(b: BookingSummary): Email {
     `Your booking is confirmed.`, '',
     `${b.roomName}`, `${when}`, `${durationWords(b.durationMins)}`,
     `Paid: ${formatPence(b.pricePence)}`,
-    `Reference: ${b.reference}`,
-    ...(b.doorCode ? [`Door code: ${b.doorCode.code}`, doorCodeNote(b.doorCode)] : []), '',
-    b.capacityNote ? `${b.capacityNote}\n` : '',
+    `Reference: ${b.reference}`, '',
+    arrivalText(b), '',
     `Change or cancel your booking:`, b.manageUrl, '',
     policy, '',
-    HELP_LINE, '',
-    HOUSEKEEPING, '',
     `Meadowbrook, Shinners Bridge, Dartington, TQ9 6JD`,
     OWNER_EMAIL,
   ].filter((l) => l !== undefined).join('\n');
@@ -219,16 +225,12 @@ export function confirmationEmail(b: BookingSummary): Email {
       <tr><td style="padding:6px 0;color:#5B4E42;">Length</td><td style="padding:6px 0;">${durationWords(b.durationMins)}</td></tr>
       <tr><td style="padding:6px 0;color:#5B4E42;">Paid</td><td style="padding:6px 0;font-weight:600;">${formatPence(b.pricePence)}</td></tr>
       <tr><td style="padding:6px 0;color:#5B4E42;">Reference</td><td style="padding:6px 0;font-family:ui-monospace,monospace;">${b.reference}</td></tr>
-      ${b.doorCode ? `<tr><td style="padding:6px 0;color:#5B4E42;">Door code</td><td style="padding:6px 0;font-family:ui-monospace,monospace;font-size:18px;font-weight:700;letter-spacing:0.08em;">${esc(b.doorCode.code)}</td></tr>` : ''}
     </table>
-    ${b.doorCode ? `<p style="margin:14px 0 0;font-size:14px;color:#5B4E42;">${doorCodeNote(b.doorCode)}</p>` : ''}
-    ${b.capacityNote ? `<p style="margin:18px 0 0;font-size:14px;color:#5B4E42;">${esc(b.capacityNote)}</p>` : ''}
+    ${arrivalHtml(b)}
     <p style="margin:24px 0 0;">
       <a href="${b.manageUrl}" style="display:inline-block;background:#74A953;color:#fff;text-decoration:none;padding:13px 22px;border-radius:999px;font-weight:600;">Change or cancel</a>
     </p>
-    <p style="margin:18px 0 0;font-size:14px;color:#5B4E42;">${policy}</p>
-    <p style="margin:14px 0 0;font-size:14px;color:#5B4E42;">Any issues, please call Michael on <a href="tel:${HELP_PHONE.tel}" style="color:#4D7A33;font-weight:600;">${HELP_PHONE.display}</a>.</p>
-    <p style="margin:22px 0 0;padding-top:16px;border-top:1px solid #F4E4CB;font-size:13px;color:#8B7C6E;line-height:1.55;">${HOUSEKEEPING}</p>`);
+    <p style="margin:18px 0 0;font-size:14px;color:#5B4E42;">${policy}</p>`);
 
   return {
     to: b.customerEmail,
@@ -284,6 +286,7 @@ export function amendmentEmail(b: BookingSummary, delta: { chargePence: number; 
     'Your booking has been changed.', '',
     b.roomName, `Now: ${when}`, `Total: ${formatPence(b.pricePence)}`,
     `Reference: ${b.reference}`, '', money, '',
+    arrivalText(b), '',
     'Change or cancel again:', b.manageUrl,
   ].join('\n');
   return {
@@ -297,8 +300,39 @@ export function amendmentEmail(b: BookingSummary, delta: { chargePence: number; 
         <tr><td style="padding:6px 0;color:#5B4E42;">Reference</td><td style="padding:6px 0;font-family:ui-monospace,monospace;">${b.reference}</td></tr>
       </table>
       <p style="margin:20px 0 0;">${money}</p>
+      ${arrivalHtml(b)}
       <p style="margin:20px 0 0;"><a href="${b.manageUrl}" style="color:#4D7A33;">Change or cancel again</a></p>`),
     text, ics: icsFor(b, 1),
+  };
+}
+
+/** The day-before reminder. Sent by `reminders.ts`. */
+export function reminderEmail(args: ArrivalInput & {
+  to: string; roomName: string; start: Date; end: Date; pricePence: number;
+  reference: string; manageUrl: string;
+}): Email {
+  const when = `${instantToLocalTime(args.start)}–${instantToLocalTime(args.end)}`;
+  const text = [
+    `Tomorrow: ${args.roomName}, ${when}.`, '',
+    arrivalText(args), '',
+    `Reference: ${args.reference}`,
+    `Paid: ${formatPence(args.pricePence)}`, '',
+    'Need to change or cancel?', args.manageUrl,
+    'You can cancel for a full refund up to 1 hour before the start.',
+  ].join('\n');
+
+  return {
+    to: args.to,
+    subject: `Tomorrow: ${args.roomName}, ${when}`,
+    text,
+    html: `<!doctype html><html><body style="margin:0;padding:24px;background:#FBF0DF;font-family:system-ui,sans-serif;color:#28201A;">
+<div style="max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:28px;">
+<h1 style="margin:0 0 16px;font-size:22px;">Tomorrow: ${args.roomName}</h1>
+<p style="font-size:17px;font-weight:600;margin:0 0 14px;">${when}</p>
+${arrivalHtml(args)}
+<p style="margin:20px 0 0;"><a href="${args.manageUrl}" style="display:inline-block;background:#74A953;color:#fff;text-decoration:none;padding:12px 20px;border-radius:999px;font-weight:600;">Change or cancel</a></p>
+<p style="font-size:13px;color:#8B7C6E;margin:18px 0 0;">Reference ${args.reference} · paid ${formatPence(args.pricePence)}</p>
+</div></body></html>`,
   };
 }
 

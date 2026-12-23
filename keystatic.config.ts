@@ -285,7 +285,17 @@ export default config({
                   }),
                   capacityNote: fields.text({
                     label: 'Note shown on the booking form',
-                    description: 'Arrival instructions, capacity, access. Shown before payment and repeated in the confirmation email.',
+                    description: 'Capacity, equipment, parking. Shown before payment and repeated in the confirmation email and on the booking page.',
+                    multiline: true,
+                  }),
+                  gettingIn: fields.text({
+                    label: 'Getting in',
+                    description: 'How to find the room and which doors need the code. One step per line. Shown after booking, in the emails and on the booking page. How to use the keypad (including pressing #) is added automatically.',
+                    multiline: true,
+                  }),
+                  beforeYouGo: fields.text({
+                    label: 'Before you leave (this room only)',
+                    description: 'Extra steps for this room, one per line. Lights, heaters, windows, doors and tidying up are added automatically for every room.',
                     multiline: true,
                   }),
                   intakeQuestions: fields.array(

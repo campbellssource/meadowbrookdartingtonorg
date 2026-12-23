@@ -28,6 +28,11 @@ facilityType:
       maxAdvanceDays: 180
       capacityNote: >-
         There's a sink, plates and cutlery, but no kitchen or cooking facilities. Toilets on site. Parking on site is Dartington Hall Trust paid parking and is not included.
+      gettingIn: |-
+        The Lounge is upstairs. At the top of the stairs turn right. The door is on the left.
+        You may need your code at two doors: the main entrance (normally open when the bar is open) and the door at the top of the stairs.
+        If the Lounge door itself is locked, go in through the Studio and open the Lounge door from there.
+      beforeYouGo: Pull the Lounge door closed, but leave the lock on the latch.
       intakeQuestions:
         - key: use
           label: How do you intend to use the room?

@@ -45,6 +45,10 @@ export interface RoomBookingConfig {
   minNoticeHours: number;
   maxAdvanceDays: number;
   capacityNote: string;
+  /** Directions to this room, one per entry. Shown once booked, not before. */
+  gettingIn: string[];
+  /** Leaving steps for this room only, on top of the ones every room gets (`arrival.ts`). */
+  beforeYouGo: string[];
   intakeQuestions: IntakeQuestion[];
   active: boolean;
 }
@@ -136,9 +140,15 @@ export interface StoredBooking {
   minNoticeHours?: number | null;
   maxAdvanceDays?: number | null;
   capacityNote?: string | null;
+  /** One step per line. */
+  gettingIn?: string | null;
+  beforeYouGo?: string | null;
   intakeQuestions?: readonly { key?: string | null; label?: string | null; required?: boolean | null }[] | null;
   active?: boolean | null;
 }
+
+const lines = (s?: string | null): string[] =>
+  (s ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
 
 /** Turns a stored block into a full config, applying defaults and the env override. */
 export function toRoomConfig(slug: string, stored: StoredBooking): RoomBookingConfig | null {
@@ -163,6 +173,8 @@ export function toRoomConfig(slug: string, stored: StoredBooking): RoomBookingCo
     minNoticeHours: stored.minNoticeHours ?? DEFAULTS.minNoticeHours,
     maxAdvanceDays: stored.maxAdvanceDays ?? DEFAULTS.maxAdvanceDays,
     capacityNote: stored.capacityNote || '',
+    gettingIn: lines(stored.gettingIn),
+    beforeYouGo: lines(stored.beforeYouGo),
     intakeQuestions: (stored.intakeQuestions ?? [])
       .filter((q): q is { key: string; label: string; required?: boolean | null } => Boolean(q?.key && q?.label))
       .map((q) => ({ key: q.key, label: q.label, required: q.required ?? false })),
