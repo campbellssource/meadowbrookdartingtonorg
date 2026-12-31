@@ -102,6 +102,8 @@ export const SWIM_PLACES = [
   'Totnes Pavilions',
   'Kingsbridge Leisure Centre',
   'Dartmouth Leisure Centre',
+  'Ivybridge Leisure Centre',
+  'Torbay Leisure Centre',
   'Ashburton outdoor pool',
   'Bovey Tracey outdoor pool',
   'Buckfastleigh outdoor pool',
