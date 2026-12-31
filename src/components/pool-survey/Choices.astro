@@ -1,0 +1,41 @@
+---
+// One survey question answered by ticking: radio buttons (pick one) or
+// checkboxes (pick any). Rendered as large tappable chips; underneath they are
+// real inputs in a fieldset, so keyboards, screen readers and no-JavaScript all
+// work as normal.
+interface Props {
+  name: string;
+  legend: string;
+  options: readonly string[];
+  multiple?: boolean;
+  required?: boolean;
+  hint?: string;
+  /** Options that untick everything else when chosen (e.g. "I don't currently swim"). */
+  exclusive?: readonly string[];
+  /** Number shown before the question. */
+  number?: number;
+  columns?: 1 | 2;
+}
+const { name, legend, options, multiple = false, required = false, hint, exclusive = [], number, columns = 2 } = Astro.props;
+const type = multiple ? 'checkbox' : 'radio';
+const idFor = (i: number) => `${name}-${i}`;
+---
+<fieldset class="ps-q" data-question={name} data-required={required ? 'true' : undefined} data-type={type}>
+  <legend>
+    {number && <span class="ps-num">{number}</span>}
+    <span class="ps-legend-text">{legend}{!required && <span class="ps-optional"> (optional)</span>}</span>
+  </legend>
+  {hint && <p class="ps-hint">{hint}</p>}
+  {multiple && <p class="ps-hint">Tick all that apply.</p>}
+  <div class:list={['ps-chips', `ps-cols-${columns}`]}>
+    {options.map((opt, i) => (
+      <label class="ps-chip" for={idFor(i)}>
+        <input type={type} id={idFor(i)} name={name} value={opt}
+          data-exclusive={exclusive.includes(opt) ? 'true' : undefined} />
+        <span>{opt}</span>
+      </label>
+    ))}
+  </div>
+  <slot />
+  <p class="ps-error" data-error-for={name} role="alert" hidden></p>
+</fieldset>

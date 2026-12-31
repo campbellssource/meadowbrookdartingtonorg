@@ -1,0 +1,451 @@
+---
+// /admin/pool-survey -- the pool survey results, with a map (spec/pool-survey/01).
+//
+// Who: POOL_SURVEY_ADMIN_EMAILS (the pool working group), plus anyone on the
+// bookings or Gift Aid lists. Responses are anonymous, but they are still the
+// DRA's research data, so it sits behind the same Google sign-in as the rest of
+// /admin.
+//
+// The one exception is PR previews and local development, where admin sign-in
+// does not work and the database holds only test answers: there the page opens
+// without signing in, says so, and can show made-up data (?sample=1) so the
+// layout can be judged before real responses exist. Both are build-time checks
+// (__SITE_PREVIEW__, import.meta.env.DEV), so neither can switch on in production.
+
+import Layout from '../../layouts/Layout.astro';
+import { ADMIN_HEADERS, ADMIN_COOKIE, verifySession, isAllowed, isGiftAidAdmin, isPoolSurveyAdmin } from '../../lib/booking/admin-auth.ts';
+import { firestoreSurveyStore } from '../../lib/pool-survey/store.ts';
+import type { SurveyResponse } from '../../lib/pool-survey/store.ts';
+import { summarise } from '../../lib/pool-survey/summary.ts';
+import { locateSectors } from '../../lib/pool-survey/geo.ts';
+import { sampleResponses } from '../../lib/pool-survey/sample.ts';
+import { surveySheetId } from '../../lib/pool-survey/sheets.ts';
+
+export const prerender = false;
+for (const [k, v] of Object.entries(ADMIN_HEADERS)) Astro.response.headers.set(k, v);
+
+// @ts-ignore -- injected by Vite define (astro.config.mjs)
+const isPreview: boolean = __SITE_PREVIEW__;
+const openWithoutSignIn = isPreview || import.meta.env.DEV;
+
+let actor: string | null = null;
+try {
+  actor = verifySession(Astro.cookies.get(ADMIN_COOKIE)?.value, undefined, isPoolSurveyAdmin);
+} catch {
+  actor = null; // no session secret configured (previews, local)
+}
+if (!actor && !openWithoutSignIn) return Astro.redirect('/admin/signin', 302);
+
+const params = Astro.url.searchParams;
+const isoDate = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+const from = isoDate(params.get('from'));
+const to = isoDate(params.get('to'));
+const sample = openWithoutSignIn && params.get('sample') === '1';
+
+let responses: SurveyResponse[] = [];
+let dataError: string | null = null;
+if (sample) {
+  responses = sampleResponses();
+} else {
+  try {
+    responses = await firestoreSurveyStore.listAll();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('admin/pool-survey: could not read responses', message);
+    dataError = `Could not reach the database. ${message.slice(0, 200)}`;
+  }
+}
+
+const s = summarise(responses, { from, to });
+const points = await locateSectors(s.sectors.map((r) => r.sector));
+const mapData = s.sectors.map((r) => ({ ...r, point: points.get(r.sector) ?? null }));
+const unmapped = mapData.filter((r) => !r.point).map((r) => r.sector);
+
+const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0);
+const fmt = (d: Date | null) => (d ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London' }).format(d) : '');
+const sheetUrl = surveySheetId() ? `https://docs.google.com/spreadsheets/d/${surveySheetId()}` : null;
+const keep = (extra: Record<string, string>) => {
+  const q = new URLSearchParams();
+  if (from) q.set('from', from);
+  if (to) q.set('to', to);
+  if (sample) q.set('sample', '1');
+  for (const [k, v] of Object.entries(extra)) { if (v) q.set(k, v); else q.delete(k); }
+  const str = q.toString();
+  return `/admin/pool-survey${str ? `?${str}` : ''}`;
+};
+---
+
+<Layout title="Community survey results" description="Community survey results." noindex={true}>
+  <section class="mw-sect ps-adm">
+    <div class="mw-wrap">
+      <div class="ad-top">
+        <div>
+          <span class="mw-eyebrow">Meadowbrook community survey</span>
+          <h1>{s.total} response{s.total === 1 ? '' : 's'}</h1>
+          {s.firstAt && <p class="ps-adm-range">{fmt(s.firstAt)} to {fmt(s.lastAt)}{(from || to) && ' (filtered)'}</p>}
+        </div>
+        <div class="ad-who">
+          {actor ? <span>{actor}</span> : <span>Not signed in</span>}
+          {actor && isAllowed(actor) && <a href="/admin/bookings">Bookings</a>}
+          {actor && isGiftAidAdmin(actor) && <a href="/admin/gift-aid">Gift Aid</a>}
+          {sheetUrl && <a href={sheetUrl} target="_blank" rel="noopener">Open the sheet</a>}
+          {actor && <button type="button" id="ad-signout">Sign out</button>}
+        </div>
+      </div>
+
+      {openWithoutSignIn && (
+        <p class="ps-adm-banner">
+          {isPreview ? 'Preview site' : 'Local development'}: this page is open without signing in here, and shows {sample ? <strong>made-up sample data</strong> : 'test responses only'}.
+          {sample ? <a href={keep({ sample: '' })}>Show the test responses</a> : <a href={keep({ sample: '1' })}>Show sample data (180 made-up responses)</a>}
+        </p>
+      )}
+      {dataError && <p class="ps-adm-banner ps-adm-error">{dataError}</p>}
+
+      <form class="ad-filters" method="GET">
+        {sample && <input type="hidden" name="sample" value="1" />}
+        <label>From <input type="date" name="from" value={from ?? ''} /></label>
+        <label>To <input type="date" name="to" value={to ?? ''} /></label>
+        <button type="submit" class="mw-btn mw-btn-ink ps-adm-apply">Apply</button>
+        {(from || to) && <a href={keep({ from: '', to: '' })}>Clear dates</a>}
+        <span class="ps-adm-hint">Filter for a data cut, e.g. up to a funding deadline.</span>
+      </form>
+
+      {s.olderVersion > 0 && <p class="ps-adm-hint">{s.olderVersion} test response{s.olderVersion === 1 ? '' : 's'} from the first version of the survey not counted.</p>}
+
+      <div class="ps-tiles">
+        <div class="ps-tile"><strong>{s.total}</strong><span>Responses<br /><small>{s.people} people in those households</small></span></div>
+        <div class="ps-tile"><strong>{pct(s.visitors, s.total)}%</strong><span>of households visit Meadowbrook now<br /><small>{s.visitors} households</small></span></div>
+        <div class="ps-tile ps-tile-blue"><strong>{pct(s.wouldUse, s.total)}%</strong><span>would definitely or probably use a pool<br /><small>{s.wouldUse} people answering</small></span></div>
+        <div class="ps-tile ps-tile-ink"><strong>{s.peopleWeeklyPool}</strong><span>people would swim weekly or more<br /><small>{s.peopleAnyPool} would use it at all</small></span></div>
+        <div class="ps-tile"><strong>{s.withChildren}</strong><span>households with children<br /><small>{s.children} children</small></span></div>
+        <div class="ps-tile"><strong>{pct(s.mostDeprived, s.areaKnown)}%</strong><span>live in England&rsquo;s 30% most deprived areas<br /><small>{s.mostDeprived} of {s.areaKnown} with a known area</small></span></div>
+      </div>
+
+      <div class="ps-map-card">
+        <div class="ps-map-head">
+          <div>
+            <h2>Where people are</h2>
+            <p id="ps-map-note">One circle per postcode sector, sized by the number of responses. Compare who Meadowbrook reaches now with who the pool would bring.</p>
+          </div>
+          <div class="ps-views" role="group" aria-label="Map by">
+            <button type="button" data-view="sectors" aria-pressed="true">Postcode sectors</button>
+            <button type="button" data-view="areas" aria-pressed="false">Local areas (LSOAs)</button>
+          </div>
+          <div class="ps-layers" role="group" aria-label="What the map shows">
+            <button type="button" data-layer="total" aria-pressed="true">All responses</button>
+            <button type="button" data-layer="visitors" aria-pressed="false">Visit Meadowbrook now</button>
+            <button type="button" data-layer="wouldUse" aria-pressed="false">Would use the pool</button>
+            <button type="button" data-layer="likelyRegular" aria-pressed="false">Likely regulars</button>
+            <button type="button" data-layer="deprived" aria-pressed="false">From the most deprived areas</button>
+          </div>
+        </div>
+        <label class="ps-deprived-toggle"><input type="checkbox" id="ps-deprived" /> Outline England&rsquo;s 30% most deprived areas (IMD 2025, deciles 1&ndash;3)</label>
+        <div id="ps-map" class="ps-map" aria-label="Map of responses"></div>
+        {unmapped.length > 0 && <p class="ps-adm-hint">Sectors not on the map (location not found): {unmapped.join(', ')}.</p>}
+        <p class="ps-adm-hint" id="ps-areas-missing" hidden></p>
+        {s.areaUnknown > 0 && <p class="ps-adm-hint">{s.areaUnknown} response{s.areaUnknown === 1 ? ' has' : 's have'} no local area (the postcode lookup was down when they were sent), so {s.areaUnknown === 1 ? 'it is' : 'they are'} only in the sector view.</p>}
+        <script type="application/json" id="ps-map-data" set:html={JSON.stringify({ sectors: mapData, areas: s.areas }).replace(/</g, "\\u003c")}></script>
+
+        <details class="ps-sector-table">
+          <summary>All {s.sectors.length} postcode sectors</summary>
+          <table>
+            <thead><tr><th>Sector</th><th>Responses</th><th>Visit now</th><th>Would use</th><th>Likely regulars</th><th>Most deprived 30%</th></tr></thead>
+            <tbody>
+              {s.sectors.map((r) => (
+                <tr><td>{r.sector}</td><td>{r.total}</td><td>{r.visitors}</td><td>{r.wouldUse}</td><td>{r.likelyRegular}</td><td>{r.deprived}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+        <details class="ps-sector-table">
+          <summary>All {s.areas.length} local areas (LSOAs)</summary>
+          <table>
+            <thead><tr><th>LSOA</th><th>Deprivation decile</th><th>Responses</th><th>Visit now</th><th>Would use</th><th>Likely regulars</th></tr></thead>
+            <tbody>
+              {s.areas.map((r) => (
+                <tr><td>{r.name ?? r.code}{r.name && <small> {r.code}</small>}</td><td>{r.imdDecile ?? ''}</td><td>{r.total}</td><td>{r.visitors}</td><td>{r.wouldUse}</td><td>{r.likelyRegular}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      </div>
+
+      <div class="ps-questions">
+        {s.questions.map((q) => {
+          const max = Math.max(1, ...q.tallies.map((t) => t.count));
+          return (
+            <section class="ps-qcard">
+              <h3>{q.title}</h3>
+              <p class="ps-qbase">{q.unit === 'people' ? 'Counted per person: ' : ''}out of {q.of} ({q.base}){q.tallies.reduce((n, t) => n + t.count, 0) > q.of && ', more than one answer allowed'}</p>
+              {q.of === 0 ? <p class="ps-adm-hint">No answers yet.</p> : (
+                <ul class="ps-bars">
+                  {q.tallies.map((t) => (
+                    <li>
+                      <span class="ps-bar-label">{t.label}</span>
+                      <span class="ps-bar-track"><span class="ps-bar" style={`width:${(t.count / max) * 100}%`}></span></span>
+                      <span class="ps-bar-n">{t.count} <small>{pct(t.count, q.of)}%</small></span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+      </div>
+
+      <div class="ps-texts">
+        <section class="ps-qcard">
+          <h3>Comments ({s.comments.length})</h3>
+          {s.comments.length === 0 ? <p class="ps-adm-hint">None yet.</p> : (
+            <ul class="ps-comments">
+              {s.comments.map((c) => <li><p>{c.text}</p><small>{c.sector} &middot; {fmt(c.at)}</small></li>)}
+            </ul>
+          )}
+        </section>
+        <section class="ps-qcard">
+          <h3>&ldquo;Other&rdquo; answers ({s.others.length})</h3>
+          {s.others.length === 0 ? <p class="ps-adm-hint">None yet.</p> : (
+            <ul class="ps-comments">
+              {s.others.map((o) => <li><p>{o.text}</p><small>{o.question}</small></li>)}
+            </ul>
+          )}
+        </section>
+      </div>
+    </div>
+  </section>
+</Layout>
+
+<script>
+  import L from 'leaflet';
+  import 'leaflet/dist/leaflet.css';
+
+  type Counts = { total: number; visitors: number; wouldUse: number; likelyRegular: number; deprived: number };
+  type Row = Counts & { sector: string; point: { lat: number; lng: number; approximate: boolean } | null };
+  type Area = Counts & { code: string; name: string | null; imdDecile: number | null };
+  type Layer = keyof Counts;
+  type View = 'sectors' | 'areas';
+  type AreaFeature = { properties: { c: string; d: number | null } };
+
+  const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const el = document.getElementById('ps-map');
+  const raw = document.getElementById('ps-map-data')?.textContent;
+  if (el && raw) {
+    const data = JSON.parse(raw) as { sectors: Row[]; areas: Area[] };
+    const rows = data.sectors.filter((r) => r.point);
+    const areaRows = new Map(data.areas.map((a) => [a.code, a]));
+    const MEADOWBROOK: [number, number] = [50.4449, -3.7091];
+    const map = L.map(el, { scrollWheelZoom: false }).setView(MEADOWBROOK, 11);
+    // This page sends Referrer-Policy: no-referrer (it is an admin page), and
+    // OpenStreetMap's tile servers may refuse tile requests with no referrer.
+    // Send just the site's origin for tiles, never the admin page's address.
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 18, referrerPolicy: 'strict-origin',
+    }).addTo(map);
+
+    // Panes, bottom to top: area shading, circles, deprived outlines,
+    // Meadowbrook, counts (readable over everything, clicks pass through).
+    map.createPane('ps-areas').style.zIndex = '405';
+    map.createPane('ps-circles').style.zIndex = '410';
+    map.createPane('ps-deprived').style.zIndex = '415';
+    map.createPane('ps-home').style.zIndex = '420';
+    map.createPane('ps-labels').style.zIndex = '430';
+    map.getPane('ps-deprived')!.style.pointerEvents = 'none';
+    L.marker(MEADOWBROOK, {
+      pane: 'ps-home', keyboard: false,
+      icon: L.divIcon({ className: 'ps-home', html: '<span></span>', iconSize: [18, 18] }),
+    }).addTo(map).bindTooltip('Meadowbrook', { direction: 'top', offset: [0, -8] });
+
+    const COLOURS: Record<Layer, string> = { total: '#1098B7', visitors: '#74A953', wouldUse: '#20B9DB', likelyRegular: '#000000', deprived: '#D9572B' };
+    const LABELS: Record<Layer, string> = { total: 'responses', visitors: 'visit Meadowbrook now', wouldUse: 'would use the pool', likelyRegular: 'likely regulars', deprived: 'from the 30% most deprived areas' };
+    const NOTES: Record<View, string> = {
+      sectors: 'One circle per postcode sector (e.g. TQ9 6), sized by the number of responses. Compare who Meadowbrook reaches now with who the pool would bring.',
+      areas: 'Shaded by the number of responses in each local area (LSOA, about 1,500 people). Finer than sectors in towns, coarser in the countryside. Area edges are approximate.',
+    };
+    const group = L.layerGroup().addTo(map);
+    const outlines = L.layerGroup().addTo(map);
+    const maxSector = Math.max(1, ...rows.map((r) => r.total));
+    const maxArea = Math.max(1, ...data.areas.map((r) => r.total));
+    const label = (at: L.LatLngExpression, n: number) => L.marker(at, {
+      pane: 'ps-labels', interactive: false, keyboard: false,
+      icon: L.divIcon({ className: 'ps-count-label', html: String(n), iconSize: [String(n).length * 7 + 10, 16] }),
+    });
+    const popup = (title: string, r: Counts, extra = '') => `<strong>${esc(title)}</strong>${extra}<br>`
+      + `${r.total} response${r.total === 1 ? '' : 's'}<br>${r.visitors} visit Meadowbrook now<br>`
+      + `${r.wouldUse} would use the pool<br>${r.likelyRegular} likely regular${r.likelyRegular === 1 ? '' : 's'}`;
+
+    function drawSectors(layer: Layer) {
+      // Biggest first, so smaller circles sit on top and can still be clicked.
+      const shown = rows.filter((r) => r[layer] > 0).sort((a, b) => b[layer] - a[layer]);
+      for (const r of shown) {
+        const n = r[layer];
+        const at: [number, number] = [r.point!.lat, r.point!.lng];
+        // Area proportional to count, scaled to the busiest sector's total so the
+        // layers are comparable: a sector's visitors circle sits inside its total.
+        const radius = 5 + 26 * Math.sqrt(n / maxSector);
+        L.circleMarker(at, {
+          pane: 'ps-circles', radius, color: COLOURS[layer], weight: 2, fillColor: COLOURS[layer], fillOpacity: 0.3,
+          dashArray: r.point!.approximate ? '4 4' : undefined,
+        }).addTo(group).bindPopup(popup(r.sector, r, r.point!.approximate ? ' <em>(approximate position)</em>' : '')
+          + `<br>${r.deprived} from the 30% most deprived areas`)
+          .bindTooltip(`${esc(r.sector)}: ${n} ${LABELS[layer]}`);
+        label(at, n).addTo(group);
+      }
+    }
+
+    // Approximate LSOA shapes (scripts/build-lsoa-areas.py), fetched the first
+    // time they are needed.
+    let geo: Promise<{ features: AreaFeature[] }> | null = null;
+    const loadAreas = () => (geo ??= fetch('/data/lsoa-south-devon.geojson').then((r) => r.json()));
+
+    async function drawAreas(layer: Layer) {
+      const { features } = await loadAreas();
+      if (view !== 'areas' || current !== layer) return; // changed while loading
+      const onMap = new Set<string>();
+      L.geoJSON(features as any, {
+        pane: 'ps-areas',
+        style: (f: any) => {
+          const r = areaRows.get(f.properties.c);
+          const n = r ? r[layer] : 0;
+          return n > 0
+            ? { color: COLOURS[layer], weight: 1.5, fillColor: COLOURS[layer], fillOpacity: 0.15 + 0.6 * Math.sqrt(n / maxArea) }
+            : { color: '#5b6770', weight: 0.6, opacity: 0.5, fillOpacity: 0, interactive: false };
+        },
+        onEachFeature: (f: any, lyr: any) => {
+          const r = areaRows.get(f.properties.c);
+          if (!r) return;
+          onMap.add(r.code);
+          const decile = f.properties.d ? ` <em>(deprivation decile ${f.properties.d})</em>` : '';
+          lyr.bindPopup(popup(r.name ?? r.code, r, decile));
+          if (r[layer] > 0) {
+            lyr.bindTooltip(`${esc(r.name ?? r.code)}: ${r[layer]} ${LABELS[layer]}`);
+            label(lyr.getBounds().getCenter(), r[layer]).addTo(group);
+          }
+        },
+      }).addTo(group);
+      const missing = data.areas.filter((a) => !onMap.has(a.code)).map((a) => a.name ?? a.code);
+      const note = document.getElementById('ps-areas-missing')!;
+      note.hidden = missing.length === 0;
+      note.textContent = `Local areas outside the mapped part of South Devon: ${missing.join(', ')}.`;
+    }
+
+    async function drawOutlines(on: boolean) {
+      outlines.clearLayers();
+      if (!on) return;
+      const { features } = await loadAreas();
+      L.geoJSON(features.filter((f) => f.properties.d !== null && f.properties.d <= 3) as any, {
+        pane: 'ps-deprived', interactive: false,
+        style: { color: '#D9572B', weight: 2.5, dashArray: '6 4', fill: true, fillColor: '#D9572B', fillOpacity: 0.08 },
+      }).addTo(outlines);
+    }
+
+    let view: View = 'sectors';
+    let current: Layer = 'total';
+    function draw() {
+      group.clearLayers();
+      document.getElementById('ps-map-note')!.textContent = NOTES[view];
+      document.getElementById('ps-areas-missing')!.hidden = true;
+      if (view === 'sectors') drawSectors(current);
+      else drawAreas(current);
+    }
+
+    function fit() {
+      const pts: [number, number][] = rows.map((r) => [r.point!.lat, r.point!.lng]);
+      if (pts.length === 0) return;
+      map.fitBounds(L.latLngBounds(pts.concat([MEADOWBROOK])).pad(0.15), { maxZoom: 12 });
+    }
+    fit();
+    draw();
+    // If the page's layout settles after the map is drawn (web fonts), Leaflet
+    // still has the old size and leaves grey gaps: tell it, once loaded.
+    window.addEventListener('load', () => { map.invalidateSize(); fit(); });
+
+    const press = (sel: string, b: Element) => document.querySelectorAll(sel).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    document.querySelectorAll<HTMLButtonElement>('[data-layer]').forEach((b) => b.addEventListener('click', () => {
+      press('[data-layer]', b);
+      current = b.dataset.layer as Layer;
+      draw();
+    }));
+    document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => {
+      press('[data-view]', b);
+      view = b.dataset.view as View;
+      draw();
+    }));
+    document.getElementById('ps-deprived')!.addEventListener('change', (e) => drawOutlines((e.target as HTMLInputElement).checked));
+  }
+
+  document.getElementById('ad-signout')?.addEventListener('click', async () => {
+    await fetch('/api/admin/signout', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+    window.location.href = '/admin/signin';
+  });
+</script>
+
+<style is:global>
+  /* Global, not scoped: the map's markers and labels are made by Leaflet at run
+     time, and every class here is prefixed and only loaded on this page. */
+  .ps-adm { padding-top: var(--space-7); }
+  .ad-top { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
+  .ad-top h1 { font-size: clamp(1.8rem, 4vw, 2.4rem); margin: 8px 0 0; }
+  .ps-adm-range { margin: 4px 0 0; color: var(--fg-soft); font-size: 14px; }
+  .ad-who { display: flex; align-items: center; gap: 14px; font-size: 13px; color: var(--fg-soft); flex-wrap: wrap; }
+  .ad-who button { font: inherit; font-size: 13px; background: none; border: 0; color: var(--green-dark); cursor: pointer; text-decoration: underline; padding: 0; }
+  .ad-filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 20px; font-size: 14px; }
+  .ad-filters label { display: flex; align-items: center; gap: 6px; }
+  .ad-filters input { font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid rgba(0,0,0,0.15); border-radius: var(--r-md); background: #fff; }
+  .ps-adm-apply { padding: 8px 16px; font-size: 14px; }
+  .ps-adm-hint { color: var(--fg-mute); font-size: 13px; }
+  .ps-adm-banner { margin-top: 16px; padding: 12px 16px; background: #e7f7fb; border-left: 5px solid #20B9DB; border-radius: var(--r-md); font-size: 14px; }
+  .ps-adm-banner a { margin-left: 8px; }
+  .ps-adm-error { background: #fbeee9; border-color: var(--ember); }
+
+  .ps-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 28px 0; }
+  @media (max-width: 1000px) { .ps-tiles { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 560px) { .ps-tiles { grid-template-columns: repeat(2, 1fr); } }
+  .ps-tile { background: var(--bg-elevated); border-radius: var(--r-lg); padding: 16px; display: grid; gap: 6px; align-content: start; }
+  .ps-tile strong { font-size: 2rem; line-height: 1; letter-spacing: -0.02em; }
+  .ps-tile span { font-size: 13px; line-height: 1.35; }
+  .ps-tile small { color: var(--fg-mute); }
+  .ps-tile-blue { background: #20B9DB; }
+  .ps-tile-blue small { color: rgba(0,0,0,0.6); }
+  .ps-tile-ink { background: #000; color: #fff; }
+  .ps-tile-ink small { color: rgba(255,255,255,0.65); }
+
+  .ps-map-card { background: #fff; border-radius: var(--r-xl); padding: 20px; box-shadow: 0 10px 30px -20px rgba(0,0,0,0.4); }
+  .ps-map-head { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 14px; }
+  .ps-map-head h2 { font-size: 1.4rem; margin: 0 0 4px; }
+  .ps-map-head p { margin: 0; color: var(--fg-soft); font-size: 14px; max-width: 60ch; }
+  .ps-layers, .ps-views { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ps-views button { font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; border-radius: var(--r-md); border: 2px solid #1098B7; background: #fff; color: #0b6f86; cursor: pointer; }
+  .ps-views button[aria-pressed="true"] { background: #1098B7; color: #fff; }
+  .ps-deprived-toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 0 0 10px; cursor: pointer; }
+  .ps-deprived-toggle input { width: 18px; height: 18px; accent-color: #D9572B; }
+  .ps-sector-table small { color: var(--fg-mute); }
+  .ps-layers button { font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; border-radius: 99px; border: 2px solid #000; background: #fff; cursor: pointer; }
+  .ps-layers button[aria-pressed="true"] { background: #000; color: #fff; }
+  .ps-map { height: 520px; border-radius: var(--r-lg); overflow: hidden; z-index: 0; }
+  @media (max-width: 600px) { .ps-map { height: 380px; } }
+  .ps-sector-table { margin-top: 14px; font-size: 14px; }
+  .ps-sector-table summary { cursor: pointer; font-weight: 600; }
+  .ps-sector-table table { border-collapse: collapse; margin-top: 10px; width: 100%; max-width: 640px; }
+  .ps-sector-table th, .ps-sector-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid rgba(0,0,0,0.08); }
+  .ps-sector-table td + td, .ps-sector-table th + th { text-align: right; }
+
+  .ps-questions, .ps-texts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 24px; }
+  @media (max-width: 860px) { .ps-questions, .ps-texts { grid-template-columns: 1fr; } }
+  .ps-qcard { background: #fff; border-radius: var(--r-lg); padding: 18px 20px; }
+  .ps-qcard h3 { font-size: 1.05rem; margin: 0 0 2px; }
+  .ps-qbase { margin: 0 0 12px; color: var(--fg-mute); font-size: 12.5px; }
+  .ps-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+  .ps-bars li { display: grid; grid-template-columns: minmax(0, 11rem) 1fr 4.5rem; gap: 10px; align-items: center; font-size: 13px; }
+  .ps-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ps-bar-track { background: #eef8fb; border-radius: 4px; height: 14px; overflow: hidden; }
+  .ps-bar { display: block; height: 100%; background: #20B9DB; border-radius: 4px; }
+  .ps-bar-n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .ps-bar-n small { color: var(--fg-mute); font-weight: 400; }
+  .ps-comments { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 420px; overflow: auto; }
+  .ps-comments li { border-left: 3px solid #20B9DB; padding-left: 10px; }
+  .ps-comments p { margin: 0 0 2px; font-size: 14px; }
+  .ps-comments small { color: var(--fg-mute); }
+  .ps-home span { display: block; width: 18px; height: 18px; border-radius: 50%; background: #F9D21E; border: 4px solid #000; box-sizing: border-box; box-shadow: 0 0 0 2px #fff; }
+  .ps-count-label { display: grid; place-items: center; font: 700 11px/1 var(--font-body, system-ui); color: #000; background: rgba(255,255,255,0.92); border-radius: 8px; box-shadow: 0 1px 2px rgba(0,0,0,0.25); pointer-events: none; }
+</style>

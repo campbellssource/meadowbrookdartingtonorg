@@ -27,6 +27,13 @@ export const adminEmails = (): string[] => listFrom('BOOKING_ADMIN_EMAILS');
  */
 export const giftAidAdminEmails = (): string[] => listFrom('GIFT_AID_ADMIN_EMAILS');
 
+/**
+ * /admin/pool-survey: the pool working group, who need the survey results and
+ * nothing else. Responses are anonymous, so bookings and Gift Aid admins may see
+ * them too.
+ */
+export const poolSurveyAdminEmails = (): string[] => listFrom('POOL_SURVEY_ADMIN_EMAILS');
+
 export type Allowlist = (email: string | null | undefined) => boolean;
 
 /** May use the bookings admin. */
@@ -37,11 +44,19 @@ export const isAllowed: Allowlist = (email) =>
 export const isGiftAidAdmin: Allowlist = (email) =>
   !!email && giftAidAdminEmails().includes(email.trim().toLowerCase());
 
-/** May sign in at all. Each page then checks its own list through verifySession. */
-export const canSignIn: Allowlist = (email) => isAllowed(email) || isGiftAidAdmin(email);
+/** May see /admin/pool-survey: the pool group's own list, or any other admin. */
+export const isPoolSurveyAdmin: Allowlist = (email) =>
+  !!email && (poolSurveyAdminEmails().includes(email.trim().toLowerCase()) || isAllowed(email) || isGiftAidAdmin(email));
 
-/** Where to land after signing in: bookings if allowed there, otherwise Gift Aid. */
-export const adminHome = (email: string): string => (isAllowed(email) ? '/admin/bookings' : '/admin/gift-aid');
+/** May sign in at all. Each page then checks its own list through verifySession. */
+export const canSignIn: Allowlist = (email) => isAllowed(email) || isGiftAidAdmin(email) || isPoolSurveyAdmin(email);
+
+/** Where to land after signing in: bookings if allowed there, then Gift Aid, then the pool survey. */
+export const adminHome = (email: string): string => {
+  if (isAllowed(email)) return '/admin/bookings';
+  if (isGiftAidAdmin(email)) return '/admin/gift-aid';
+  return '/admin/pool-survey';
+};
 
 /**
  * Local sign-in without a Google OAuth client.
